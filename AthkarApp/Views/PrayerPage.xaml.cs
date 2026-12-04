@@ -31,6 +31,7 @@ public partial class PrayerPage : ContentPage
     protected override async void OnAppearing()
     {
         base.OnAppearing();
+        _timer?.Start();
         await LoadTrackerDataAsync();
         await CheckAndEnableLocationServices();
     }
@@ -38,6 +39,7 @@ public partial class PrayerPage : ContentPage
     protected override void OnDisappearing()
     {
         base.OnDisappearing();
+        _timer?.Stop();
         StopCompass();
         
         if (_isARMode)
@@ -438,14 +440,12 @@ public partial class PrayerPage : ContentPage
 
     private void OnCompassReadingChanged(object sender, CompassChangedEventArgs e)
     {
-        if (_qiblaAngle > 0 && e.Reading.HeadingMagneticNorth > 0)
+        if (_qiblaAngle > 0 && e.Reading.HeadingMagneticNorth >= 0)
         {
-            double relativeAngle = _qiblaAngle - e.Reading.HeadingMagneticNorth;
+            double diff = _qiblaAngle - e.Reading.HeadingMagneticNorth;
+            double relativeAngle = (diff + 540) % 360 - 180;
 
-            if (relativeAngle >= -180 && relativeAngle <= 180)
-            {
-                CompassContainer.RotateTo(relativeAngle, 100);
-            }
+            CompassContainer.RotateTo(relativeAngle, 100, Easing.CubicOut);
         }
     }
 

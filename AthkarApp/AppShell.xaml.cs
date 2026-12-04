@@ -12,6 +12,8 @@ namespace AthkarApp
             Routing.RegisterRoute(nameof(QuranUthmaniPage), typeof(QuranUthmaniPage));
             Routing.RegisterRoute(nameof(HadithDetailPage), typeof(HadithDetailPage));
             Routing.RegisterRoute("SharedKhatmahMushaf", typeof(MushafPage));
+            Routing.RegisterRoute(nameof(UserGuidePage), typeof(UserGuidePage));
+            Routing.RegisterRoute(nameof(PrivacyPolicyPage), typeof(PrivacyPolicyPage));
         }
 
         protected override async void OnAppearing()
@@ -80,23 +82,19 @@ namespace AthkarApp
         private async void OnSettingsClicked(object sender, EventArgs e)
         {
             Current.FlyoutIsPresented = false;
-            await Navigation.PushAsync(new SettingsPage(
-                Handler.MauiContext.Services.GetService<AthkarApp.Services.IAthkarNotificationService>(),
-                Handler.MauiContext.Services.GetService<AthkarApp.Services.IQuranDownloadService>(),
-                Handler.MauiContext.Services.GetService<AthkarApp.Services.IPrayerService>()
-            ));
+            await Current.GoToAsync(nameof(SettingsPage));
         }
 
         private async void OnUserGuideClicked(object sender, EventArgs e)
         {
             Current.FlyoutIsPresented = false;
-            await Navigation.PushAsync(new UserGuidePage());
+            await Current.GoToAsync(nameof(UserGuidePage));
         }
 
         private async void OnPrivacyPolicyClicked(object sender, EventArgs e)
         {
             Current.FlyoutIsPresented = false;
-            await Navigation.PushAsync(new PrivacyPolicyPage());
+            await Current.GoToAsync(nameof(PrivacyPolicyPage));
         }
     }
 }

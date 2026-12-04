@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<TargetFrameworks>net9.0-android</TargetFrameworks>
+		<TargetFrameworks>net9.0-android36.0</TargetFrameworks>
 		<!-- Uncomment to also build the tizen app. You will need to install tizen by following this: https://github.com/Samsung/Tizen.NET -->
 		<!-- <TargetFrameworks>$(TargetFrameworks);net9.0-tizen</TargetFrameworks> -->
 
@@ -26,8 +26,8 @@
 		<ApplicationId>com.almanar.athkarapp</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>5.1</ApplicationDisplayVersion>
-		<ApplicationVersion>6</ApplicationVersion>
+		<ApplicationDisplayVersion>5.2.2</ApplicationDisplayVersion>
+		<ApplicationVersion>9</ApplicationVersion>
 
 		<!-- To develop, package, and publish an app to the Microsoft Store, see: https://aka.ms/MauiTemplateUnpackaged -->
 		<WindowsPackageType>None</WindowsPackageType>
@@ -53,11 +53,19 @@
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Debug|net9.0-android|AnyCPU'">
 	  <AndroidUseAapt2>True</AndroidUseAapt2>
 	  <AndroidCreatePackagePerAbi>False</AndroidCreatePackagePerAbi>
-	  <AndroidPackageFormat>aab</AndroidPackageFormat>
+	  <AndroidPackageFormat>apk</AndroidPackageFormat>
 	</PropertyGroup>
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Debug|net9.0-windows10.0.19041.0|AnyCPU'">
 	</PropertyGroup>
 	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|net9.0-windows10.0.19041.0|AnyCPU'">
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Debug|net9.0-android36.0|AnyCPU'">
+	  <ApplicationVersion>9</ApplicationVersion>
+	  <ApplicationDisplayVersion>5.2.2</ApplicationDisplayVersion>
+	</PropertyGroup>
+	<PropertyGroup Condition="'$(Configuration)|$(TargetFramework)|$(Platform)'=='Release|net9.0-android36.0|AnyCPU'">
+	  <ApplicationVersion>9</ApplicationVersion>
+	  <ApplicationDisplayVersion>5.2.2</ApplicationDisplayVersion>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -67,8 +75,8 @@
 		<!-- Splash Screen -->
 		<MauiSplashScreen Include="Resources\Splash\splash.svg" Color="#143214" BaseSize="512,512" />
 
-		<!-- Images -->
-		<MauiImage Include="Resources\Images\*" />
+		<!-- Images (Excluding unused heavy raw assets) -->
+		<MauiImage Include="Resources\Images\*" Exclude="Resources\Images\porsa.png;Resources\Images\moasher.png;Resources\Images\dotnet_bot.png" />
 		<MauiImage Update="Resources\Images\morning_athkar.jpg" />
 		<MauiImage Update="Resources\Images\evening_athkar.jpg" />
 		<MauiImage Update="Resources\Images\mosque_athkar.jpg" />
@@ -80,8 +88,6 @@
 		<MauiImage Update="Resources\Images\qibla_needle_gold.jpg" />
 		<MauiImage Update="Resources\Images\athkar_icon.jpg" Resize="True" BaseSize="48,48" />
 		<MauiImage Update="Resources\Images\quran_icon.jpg" Resize="True" BaseSize="48,48" />
-		
-		<MauiImage Update="Resources\Images\dotnet_bot.png" Resize="True" BaseSize="300,185" />
 		
 		<!-- Custom Fonts -->
 		<MauiFont Include="Resources\Fonts\*" />

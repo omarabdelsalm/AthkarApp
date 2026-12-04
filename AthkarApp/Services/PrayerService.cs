@@ -33,41 +33,36 @@ public class PrayerService : IPrayerService
     {
         try
         {
-            // 1. محاولة الحصول على الموقع الحالي
+            // 1. محاولة الحصول على الموقع الحالي وحفظه للاستخدام أوفلاين
             Location? location = null;
-            try {
+            try 
+            {
                 location = await Geolocation.Default.GetLastKnownLocationAsync();
                 if (location == null)
                 {
-                    location = await Geolocation.Default.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.Medium, TimeSpan.FromSeconds(5)));
+                    location = await Geolocation.Default.GetLocationAsync(new GeolocationRequest(GeolocationAccuracy.Medium, TimeSpan.FromSeconds(3)));
                 }
-            } catch (Exception) { }
+            } 
+            catch (Exception) { }
 
-            // 2. إذا لم يتوفر الموقع ولا يوجد إنترنت، نستعيد الكاش
-            if (location == null && Connectivity.Current.NetworkAccess != NetworkAccess.Internet && !forceRefresh)
+            double lat = location?.Latitude ?? Preferences.Default.Get("SavedLatitude", 30.0444); // الافتراضي: القاهرة
+            double lng = location?.Longitude ?? Preferences.Default.Get("SavedLongitude", 31.2357);
+
+            if (location != null)
             {
-                var cached = await _fileStorage.LoadJsonAsync<PrayerData>(PrayerCacheKey);
-                if (cached != null) ApplyManualDstIfEnabled(cached.Timings);
-                return cached;
+                Preferences.Default.Set("SavedLatitude", location.Latitude);
+                Preferences.Default.Set("SavedLongitude", location.Longitude);
             }
 
-            // 3. الجلب من Aladhan API
+            int methodVal = Preferences.Default.Get("SelectedCalculationMethod", 5);
+            var calcMethod = Enum.IsDefined(typeof(CalculationMethod), methodVal) ? (CalculationMethod)methodVal : CalculationMethod.Egyptian;
+
+            // 2. الجلب من Aladhan API في حال توفر الإنترنت
             if (Connectivity.Current.NetworkAccess == NetworkAccess.Internet)
             {
                 try
                 {
-                    int method = Preferences.Default.Get("SelectedCalculationMethod", 5);
-                    string url;
-                    
-                    if (location != null)
-                    {
-                        url = $"https://api.aladhan.com/v1/timings?latitude={location.Latitude}&longitude={location.Longitude}&method={method}";
-                    }
-                    else
-                    {
-                        url = $"https://api.aladhan.com/v1/timingsByCity?city=Cairo&country=Egypt&method={method}";
-                    }
-
+                    string url = $"https://api.aladhan.com/v1/timings?latitude={lat}&longitude={lng}&method={methodVal}";
                     var response = await _httpClient.GetStringAsync(url);
                     var apiResponse = JsonSerializer.Deserialize<PrayerApiResponse>(response);
                     
@@ -85,14 +80,14 @@ public class PrayerService : IPrayerService
                 }
             }
 
-            // 4. Fallback to cache
-            var finalCached = await _fileStorage.LoadJsonAsync<PrayerData>(PrayerCacheKey);
-            if (finalCached != null) ApplyManualDstIfEnabled(finalCached.Timings);
-            return finalCached;
+            // 3. الحساب الفلكي المحلي الرياضي أوفلاين 100% بدقة تامة وبدون إنترنت
+            var offlineData = OfflinePrayerCalculator.Calculate(lat, lng, DateTime.Now, calcMethod);
+            ApplyManualDstIfEnabled(offlineData.Timings);
+            return offlineData;
         }
         catch (Exception)
         {
-            return await _fileStorage.LoadJsonAsync<PrayerData>(PrayerCacheKey);
+            return OfflinePrayerCalculator.Calculate(30.0444, 31.2357, DateTime.Now);
         }
     }
 
@@ -154,7 +149,7 @@ public class PrayerService : IPrayerService
         return;
 #endif
 
-        for (int i = 2000; i <= 2105; i++)
+        for (int i = 2000; i <= 2300; i++)
         {
             nativeService.CancelNotification(i);
         }
@@ -178,16 +173,23 @@ public class PrayerService : IPrayerService
                 DateTime notifyTime = DateTime.Today.AddHours(time.Hour).AddMinutes(time.Minute);
                 if (notifyTime < DateTime.Now) notifyTime = notifyTime.AddDays(1);
 
-                // 1. تنبيه بقرب الأذان (قبل أربع دقائق)
-                DateTime preNotifyTime = notifyTime.AddMinutes(-4);
+                // 1. تنبيه بقرب الأذان (قبل 10 دقائق)
+                DateTime preNotifyTime = notifyTime.AddMinutes(-10);
                 if (preNotifyTime > DateTime.Now)
                 {
-                    nativeService.ScheduleAdhanAlarm(p.Id + 100, p.Ar, "silent", preNotifyTime);
+                    nativeService.ScheduleAdhanAlarm(p.Id + 100, $"اقترب موعد صلاة {p.Ar}", "silent", preNotifyTime);
                 }
 
                 // 2. أذان الصلاة الفعلي
-                string soundToPlay = AdhanSoundName; // تم توحيد الصوت لعدم وجود ملف elfagr في المشروع حالياً
+                string soundToPlay = AdhanSoundName;
                 nativeService.ScheduleAdhanAlarm(p.Id, p.Ar, soundToPlay, notifyTime);
+
+                // 3. تنبيه إقامة الصلاة (بعد 15 دقيقة)
+                DateTime iqamahTime = notifyTime.AddMinutes(15);
+                if (iqamahTime > DateTime.Now)
+                {
+                    nativeService.ScheduleAdhanAlarm(p.Id + 200, $"موعد إقامة صلاة {p.Ar}", "silent", iqamahTime);
+                }
             }
         }
         await Task.CompletedTask;

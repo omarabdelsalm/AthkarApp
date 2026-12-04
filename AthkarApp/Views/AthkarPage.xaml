@@ -14,8 +14,9 @@
     </ContentPage.Resources>
 
     <Grid>
-        <!-- Share Card View (Off-screen but rendered for CaptureAsync) -->
+        <!-- Share Card View (Rendered for CaptureAsync) -->
         <Border x:Name="ShareCardView"
+                IsVisible="False"
                 TranslationX="5000"
                 HorizontalOptions="Center"
                 VerticalOptions="Center"
@@ -164,7 +165,14 @@
         <Grid x:Name="ThikrView" IsVisible="False" RowDefinitions="Auto, *, Auto" BackgroundColor="White">
             <!-- Top Bar -->
             <Grid Padding="15" ColumnDefinitions="Auto, *, Auto, Auto" BackgroundColor="#143214">
-                <ImageButton Source="athkar_icon.jpg" Clicked="OnBackToSelection" HeightRequest="24" WidthRequest="24" />
+                <Button Text="➜" 
+                        TextColor="#D4AF37" 
+                        FontSize="20" 
+                        BackgroundColor="Transparent" 
+                        Padding="0" 
+                        WidthRequest="35" 
+                        HeightRequest="35" 
+                        Clicked="OnBackToSelection" />
                 <Label x:Name="CategoryTitleLabel" Grid.Column="1" Text="القسم" TextColor="White" FontSize="18" FontAttributes="Bold" HorizontalOptions="Center" VerticalOptions="Center"/>
                 
                 <HorizontalStackLayout Grid.Column="2" Grid.ColumnSpan="2" Spacing="15" VerticalOptions="Center">
@@ -172,12 +180,22 @@
                         <Button Text="A+" Clicked="OnIncreaseFontSize" BackgroundColor="Transparent" TextColor="White" FontSize="16" Padding="0" WidthRequest="30"/>
                         <Button Text="A-" Clicked="OnDecreaseFontSize" BackgroundColor="Transparent" TextColor="White" FontSize="14" Padding="0" WidthRequest="30"/>
                     </HorizontalStackLayout>
+                    <!-- تشغيل تلقائي متتابع لكامل الورد -->
+                    <Label x:Name="AutoPlayIconLabel" Text="🔄" FontSize="19" TextColor="White" VerticalOptions="Center" ToolTipProperties.Text="تشغيل الورد تلقائياً">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnAutoPlayAllClicked"/>
+                        </Label.GestureRecognizers>
+                    </Label>
                     <Label x:Name="ListenIconLabel" Text="🔊" FontSize="20" TextColor="White" VerticalOptions="Center">
                         <Label.GestureRecognizers>
                             <TapGestureRecognizer Tapped="OnListenClicked"/>
                         </Label.GestureRecognizers>
                     </Label>
-                    <ImageButton Source="quran_icon.jpg" Clicked="OnShareAthkar" HeightRequest="24" WidthRequest="24" />
+                    <Label Text="📤" FontSize="20" TextColor="#D4AF37" VerticalOptions="Center">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnShareAthkar"/>
+                        </Label.GestureRecognizers>
+                    </Label>
                 </HorizontalStackLayout>
             </Grid>
 

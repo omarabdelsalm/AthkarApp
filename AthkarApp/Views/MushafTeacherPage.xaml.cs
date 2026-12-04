@@ -14,6 +14,7 @@ public partial class MushafTeacherPage : ContentPage
     private readonly IHifzAssessmentService _assessmentService;
     private readonly ISoundService _soundService;
     
+    private static readonly HttpClient _sharedHttpClient = new();
     private List<Ayah> _currentSurahAyahs = new();
     private int _currentAyahIndex = -1;
     private IAudioPlayer? _audioPlayer;
@@ -185,8 +186,7 @@ public partial class MushafTeacherPage : ContentPage
             string audioUrl = ayah.Audio;
             if (!audioUrl.StartsWith("http")) audioUrl = "https:" + audioUrl;
 
-            using var client = new HttpClient();
-            var audioBytes = await client.GetByteArrayAsync(audioUrl);
+            var audioBytes = await _sharedHttpClient.GetByteArrayAsync(audioUrl);
             
             for (int i = 0; i < repeats && !_isStopRequested; i++)
             {

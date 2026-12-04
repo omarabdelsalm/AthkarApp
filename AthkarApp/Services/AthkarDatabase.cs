@@ -37,11 +37,13 @@ public class AthkarDatabase
     {
         await Init();
         var categories = await _database.Table<AthkarCategory>().ToListAsync();
+        var allItems = await _database.Table<ThikrItem>().ToListAsync();
+        var itemsByCategory = allItems.GroupBy(t => t.CategoryId)
+                                      .ToDictionary(g => g.Key, g => g.ToList());
+
         foreach (var category in categories)
         {
-            category.AthkarList = await _database.Table<ThikrItem>()
-                                                .Where(t => t.CategoryId == category.Id)
-                                                .ToListAsync();
+            category.AthkarList = itemsByCategory.TryGetValue(category.Id, out var list) ? list : new List<ThikrItem>();
         }
         return categories;
     }

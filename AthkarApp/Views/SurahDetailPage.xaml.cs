@@ -14,6 +14,7 @@ public partial class SurahDetailPage : ContentPage
     private bool _isAutoScrolling = false;
     private int  _scrollSpeed = 1;
     private int  _currentIndex = 0;
+    private static readonly HttpClient _sharedHttpClient = new();
     private IAudioPlayer _audioPlayer;
     private bool _isPlaying;
     public System.Windows.Input.ICommand PlayAyahCommand { get; }
@@ -76,8 +77,7 @@ public partial class SurahDetailPage : ContentPage
 
             // ملاحظة: تلاوة الآيات المنفردة لا تدعم حالياً التخزين المحلي الكامل لكل آية لتوفير المساحة
             // ولكن يتم تحميلها عند الحاجة. في حال الرغبة في دعم كامل، يمكن تعديل QuranDownloadService
-            using var client = new HttpClient();
-            var audioBytes = await client.GetByteArrayAsync(audioUrl);
+            var audioBytes = await _sharedHttpClient.GetByteArrayAsync(audioUrl);
             var memoryStream = new MemoryStream(audioBytes);
 
             var audioManager = AudioManager.Current;
@@ -94,6 +94,7 @@ public partial class SurahDetailPage : ContentPage
                 {
                     _isPlaying = false;
                     StopButton.IsEnabled = false;
+                    memoryStream.Dispose();
                 });
             };
         }
@@ -112,6 +113,7 @@ public partial class SurahDetailPage : ContentPage
             {
                 _audioPlayer.Stop();
                 _audioPlayer.Dispose();
+                _audioPlayer = null;
             }
 
             Stream audioStream;
@@ -130,32 +132,31 @@ public partial class SurahDetailPage : ContentPage
 
                 var folderName = Preferences.Default.Get("SelectedReciterFolder", "mishaari_raashid_al_3afaasee");
                 var audioUrl = $"https://download.quranicaudio.com/quran/{folderName}/{_surah.Number:000}.mp3";
-                using var client = new HttpClient();
-                var audioBytes = await client.GetByteArrayAsync(audioUrl);
+                var audioBytes = await _sharedHttpClient.GetByteArrayAsync(audioUrl);
                 audioStream = new MemoryStream(audioBytes);
-
-                PlayButton.Text = "▶ تشغيل التلاوة";
-
-                var audioManager = AudioManager.Current;
-                _audioPlayer = audioManager.CreatePlayer(audioStream);
-
-                _audioPlayer.Play();
-                _isPlaying = true;
-
-                PlayButton.IsEnabled = false;
-                StopButton.IsEnabled = true;
-
-                _audioPlayer.PlaybackEnded += (s, args) =>
-                {
-                    MainThread.BeginInvokeOnMainThread(() =>
-                    {
-                        _isPlaying = false;
-                        PlayButton.IsEnabled = true;
-                        StopButton.IsEnabled = false;
-                        audioStream.Dispose();
-                    });
-                };
             }
+
+            PlayButton.Text = "▶ تشغيل التلاوة";
+
+            var audioManager = AudioManager.Current;
+            _audioPlayer = audioManager.CreatePlayer(audioStream);
+
+            _audioPlayer.Play();
+            _isPlaying = true;
+
+            PlayButton.IsEnabled = false;
+            StopButton.IsEnabled = true;
+
+            _audioPlayer.PlaybackEnded += (s, args) =>
+            {
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    _isPlaying = false;
+                    PlayButton.IsEnabled = true;
+                    StopButton.IsEnabled = false;
+                    audioStream.Dispose();
+                });
+            };
         }
         catch (Exception ex)
         {
@@ -334,6 +335,25 @@ public partial class SurahDetailPage : ContentPage
                 Resources["ReaderHeaderBg"] = Color.FromArgb("#2C6E2C");
                 Resources["ReaderButtonsBg"] = Color.FromArgb("#F5F5F0");
                 break;
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        if (_audioPlayer != null)
+        {
+            try
+            {
+                if (_isPlaying) _audioPlayer.Stop();
+                _audioPlayer.Dispose();
+            }
+            catch { }
+            finally
+            {
+                _audioPlayer = null;
+                _isPlaying = false;
+            }
         }
     }
 }

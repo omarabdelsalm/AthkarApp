@@ -40,6 +40,12 @@ public partial class AthkarPage : ContentPage
         }
     }
 
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        StopAutoPlayAll();
+    }
+
     private void OnIncreaseFontSize(object sender, EventArgs e)
     {
         double currentSize = AthkarLabel.FontSize;
@@ -124,6 +130,7 @@ public partial class AthkarPage : ContentPage
 
     private void OnBackToSelection(object sender, EventArgs e)
     {
+        StopAutoPlayAll();
         StopSpeech();
         ThikrView.IsVisible = false;
         SelectionView.IsVisible = true;
@@ -228,23 +235,46 @@ public partial class AthkarPage : ContentPage
     {
         try
         {
-            await CommunityToolkit.Maui.Alerts.Toast.Make("جارٍ المعالجة...").Show();
+            await CommunityToolkit.Maui.Alerts.Toast.Make("جارٍ تجهيز البطاقة الدعوية...").Show();
 
-            // إعداد النص في البطاقة المخفية (في حال تم دعمها لاحقاً)
+            // إعداد النص في بطاقة المشاركة المخصصة
             ShareAthkarLabel.Text = item.Text;
             ShareReferenceLabel.Text = item.Reference;
 
-            // كحل بديل وموثوق، نلتقط الشاشة الحالية التي تحتوي على الذكر وتصميمه الجميل
-            var screenshot = await Microsoft.Maui.Media.Screenshot.Default.CaptureAsync();
+            IScreenshotResult? screenshot = null;
+
+            try
+            {
+                // إظهار البطاقة وتوسيطها لالتقاطها بجودة عالية
+                ShareCardView.TranslationX = 0;
+                ShareCardView.IsVisible = true;
+                await Task.Delay(100);
+
+                screenshot = await ShareCardView.CaptureAsync();
+            }
+            catch
+            {
+                // في حال تعذر التقاط العنصر المباشر
+                screenshot = null;
+            }
+            finally
+            {
+                // إعادة إخفاء البطاقة من واجهة المستخدم
+                ShareCardView.IsVisible = false;
+                ShareCardView.TranslationX = 5000;
+            }
+
+            // في حال تعذر التقاط بطاقة العنصر، اللجوء لالتقاط الشاشة كحل بديل
+            screenshot ??= await Microsoft.Maui.Media.Screenshot.Default.CaptureAsync();
             
             if (screenshot == null)
             {
-                await DisplayAlert("خطأ", "لم نتمكن من توليد الصورة.", "حسناً");
+                await DisplayAlert("خطأ", "لم نتمكن من توليد صورة البطاقة.", "حسناً");
                 return;
             }
 
             // حفظ الصورة في ملف مؤقت
-            string tempFilePath = Path.Combine(FileSystem.CacheDirectory, $"share_{Guid.NewGuid():N}.png");
+            string tempFilePath = Path.Combine(FileSystem.CacheDirectory, $"athkar_card_{Guid.NewGuid():N}.png");
             
             using (var fileStream = File.Create(tempFilePath))
             {
@@ -310,6 +340,89 @@ public partial class AthkarPage : ContentPage
             _cts = null;
             ListenIconLabel.Text = "🔊";
         }
+    }
+
+    private bool _isAutoPlayingAll = false;
+
+    private async void OnAutoPlayAllClicked(object? sender, EventArgs e)
+    {
+        if (_isAutoPlayingAll)
+        {
+            StopAutoPlayAll();
+            return;
+        }
+
+        if (_currentAthkarList == null || !_currentAthkarList.Any()) return;
+
+        _isAutoPlayingAll = true;
+        AutoPlayIconLabel.Text = "⏹️";
+
+        try
+        {
+            while (_isAutoPlayingAll && _currentIndex < _currentAthkarList.Count)
+            {
+                var item = _currentAthkarList[_currentIndex];
+
+                // قراءة الذكر صوتياً في بداية كل ذكر
+                try
+                {
+                    _cts = new CancellationTokenSource();
+                    var locales = await TextToSpeech.Default.GetLocalesAsync();
+                    var arLocale = locales.FirstOrDefault(l => l.Language == "ar");
+                    await TextToSpeech.Default.SpeakAsync(item.Text, new SpeechOptions { Locale = arLocale }, _cts.Token);
+                }
+                catch { }
+
+                if (!_isAutoPlayingAll) break;
+
+                // إكمال عداد التكرارات تلقائياً بالتزامن مع اهتزازات ونغمات هادئة
+                while (_currentCount < item.Count && _isAutoPlayingAll)
+                {
+                    await Task.Delay(400);
+                    if (!_isAutoPlayingAll) break;
+
+                    _currentCount++;
+                    CounterLabel.Text = _currentCount.ToString();
+                    try { HapticFeedback.Default.Perform(HapticFeedbackType.Click); } catch { }
+                }
+
+                if (!_isAutoPlayingAll) break;
+
+                // اكتمال تكرارات الذكر الحالي بنجاح
+                await _soundService.PlaySuccessAsync();
+                await Task.Delay(700);
+
+                if (_currentIndex < _currentAthkarList.Count - 1)
+                {
+                    OnNextAthkar(null, null);
+                    await Task.Delay(500);
+                }
+                else
+                {
+                    // الوصول لآخر ذكر وإتمام الورد
+                    if (CategoryTitleLabel.Text == "أذكار الصباح" || CategoryTitleLabel.Text == "أذكار المساء")
+                    {
+                        _achievementsService.MarkAthkarCompleted(CategoryTitleLabel.Text);
+                        await DisplayAlert("تهانينا 🎉", $"تقبل الله منك إتمام {CategoryTitleLabel.Text}.", "آمين");
+                    }
+                    break;
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        finally
+        {
+            StopAutoPlayAll();
+        }
+    }
+
+    private void StopAutoPlayAll()
+    {
+        _isAutoPlayingAll = false;
+        AutoPlayIconLabel.Text = "🔄";
+        StopSpeech();
     }
 
     private async void OnSettingsClicked(object sender, EventArgs e)

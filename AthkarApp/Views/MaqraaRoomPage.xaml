@@ -2,106 +2,282 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="AthkarApp.Views.MaqraaRoomPage"
-             Title="غرفة المقرأة"
+             Title="غرفة المقرأة الحية"
              FlowDirection="RightToLeft"
-             BackgroundColor="#F7F9F7">
+             BackgroundColor="#0F2012">
 
-    <Grid RowDefinitions="Auto,*,Auto,0">
-        
-        <!-- Header -->
-        <Frame Grid.Row="0" BackgroundColor="#143214" CornerRadius="0" Padding="15">
-            <StackLayout>
-                <Label x:Name="RoomTitleLabel" TextColor="White" FontSize="18" FontAttributes="Bold" HorizontalOptions="Center"/>
-                <Label x:Name="RoomTimerLabel" TextColor="#A5D6A7" FontSize="14" HorizontalOptions="Center" Margin="0,5,0,0"/>
-            </StackLayout>
+    <Grid RowDefinitions="Auto,Auto,*,Auto,0">
+
+        <!-- 1. Header -->
+        <Frame Grid.Row="0" BackgroundColor="#183D1B" CornerRadius="0" Padding="15,12" HasShadow="True" BorderColor="#2E6B34">
+            <Grid ColumnDefinitions="*,Auto">
+                <VerticalStackLayout Grid.Column="0" Spacing="4">
+                    <Label x:Name="RoomTitleLabel" TextColor="#F0DFB0" FontSize="17" FontAttributes="Bold" HorizontalOptions="Start"/>
+                    <HorizontalStackLayout Spacing="8">
+                        <Label x:Name="RoomTimerLabel" TextColor="#A5D6A7" FontSize="13" VerticalOptions="Center"/>
+                        <Label Text="•" TextColor="#81C784" VerticalOptions="Center"/>
+                        <Label x:Name="StudentsCountLabel" TextColor="#E0E0E0" FontSize="13" VerticalOptions="Center"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+
+                <!-- Status Indicator -->
+                <Frame Grid.Column="1" BackgroundColor="#245028" CornerRadius="18" Padding="10,6" BorderColor="#43A047" VerticalOptions="Center">
+                    <HorizontalStackLayout Spacing="6">
+                        <Ellipse WidthRequest="10" HeightRequest="10" Fill="#4CAF50"/>
+                        <Label Text="مباشر" TextColor="#E8F5E9" FontSize="12" FontAttributes="Bold"/>
+                    </HorizontalStackLayout>
+                </Frame>
+            </Grid>
         </Frame>
 
-        <!-- Participants List -->
-        <CollectionView Grid.Row="1" x:Name="ParticipantsList" Margin="10">
-            <CollectionView.ItemTemplate>
-                <DataTemplate>
-                    <Frame Margin="0,6" Padding="15" CornerRadius="12" BorderColor="#E0E0E0" HasShadow="True" BackgroundColor="White">
-                        <Grid ColumnDefinitions="Auto,*,Auto,Auto">
-                            
-                            <!-- Status Indicator -->
-                            <Ellipse x:Name="StatusDot" Grid.Column="0" WidthRequest="15" HeightRequest="15" Fill="#F44336" VerticalOptions="Center" Margin="0,0,10,0">
-                                <Ellipse.Triggers>
-                                    <DataTrigger TargetType="Ellipse" Binding="{Binding IsMuted}" Value="False">
-                                        <Setter Property="Fill" Value="#4CAF50" />
-                                    </DataTrigger>
-                                </Ellipse.Triggers>
-                            </Ellipse>
-                            
-                            <!-- Name -->
-                            <Label Grid.Column="1" Text="{Binding Name}" VerticalOptions="Center" FontSize="16" FontAttributes="Bold" TextColor="#333333"/>
-                            
-                            <!-- Hand Raised Indicator -->
-                            <Label Grid.Column="2" Text="✋" IsVisible="{Binding IsHandRaised}" VerticalOptions="Center" FontSize="20" Margin="0,0,10,0" />
-                            
-                            <!-- Sheikh Controls (Visible only to Sheikh) -->
-                            <StackLayout Grid.Column="3" Orientation="Horizontal" IsVisible="{Binding BindingContext.IsCurrentUserSheikh, Source={x:Reference ParticipantsList}}">
-                                <!-- Show Mute/Unmute if it's NOT the Sheikh himself in this row -->
-                                <Button x:Name="MuteButton" Text="تفعيل المايك" 
-                                        BackgroundColor="#4CAF50"
-                                        TextColor="White"
-                                        Padding="10,5"
-                                        CornerRadius="15"
-                                        Command="{Binding BindingContext.ToggleMuteCommand, Source={x:Reference ParticipantsList}}"
-                                        CommandParameter="{Binding .}">
-                                    <Button.Triggers>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsMuted}" Value="False">
-                                            <Setter Property="Text" Value="كتم المايك" />
-                                            <Setter Property="BackgroundColor" Value="#F44336" />
-                                        </DataTrigger>
-                                        <DataTrigger TargetType="Button" Binding="{Binding IsSheikh}" Value="True">
-                                            <Setter Property="IsVisible" Value="False" />
-                                        </DataTrigger>
-                                    </Button.Triggers>
-                                </Button>
-                            </StackLayout>
-                            
-                        </Grid>
+        <!-- 2. Active Speaker & Tajweed Alerts Banner -->
+        <VerticalStackLayout Grid.Row="1" Spacing="0">
+            <!-- Active Speaker Timer Banner -->
+            <Frame x:Name="ActiveSpeakerFrame" IsVisible="False" BackgroundColor="#1E4620" CornerRadius="0" Padding="15,8" BorderColor="#388E3C">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Label Grid.Column="0" Text="🎤" FontSize="18" VerticalOptions="Center" Margin="0,0,8,0"/>
+                    <Label Grid.Column="1" x:Name="ActiveSpeakerLabel" Text="يقرأ الآن: طالب (03:15)" TextColor="#FFF9C4" FontSize="13" FontAttributes="Bold" VerticalOptions="Center"/>
+                    <Button Grid.Column="2" x:Name="FinishAndGradeBtn" Text="تقييم الطالب ⭐" BackgroundColor="#FBC02D" TextColor="#1B381D" FontAttributes="Bold" FontSize="11" CornerRadius="12" Padding="8,4" Clicked="OnFinishAndGradeClicked" IsVisible="{Binding IsCurrentUserSheikh}"/>
+                </Grid>
+            </Frame>
+
+            <!-- Tajweed Notice Banner -->
+            <Frame x:Name="TajweedNoticeFrame" IsVisible="False" BackgroundColor="#3E2723" CornerRadius="0" Padding="15,8" BorderColor="#D32F2F">
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Label Grid.Column="0" Text="⚠️" FontSize="16" VerticalOptions="Center" Margin="0,0,6,0"/>
+                    <Label Grid.Column="1" x:Name="TajweedNoticeLabel" Text="تنبيه تجويدي من الشيخ" TextColor="#FFCCBC" FontSize="12" LineBreakMode="WordWrap" VerticalOptions="Center"/>
+                    <Button Grid.Column="2" Text="✕" TextColor="#FFAB91" BackgroundColor="Transparent" FontSize="14" Clicked="OnDismissTajweedNotice" Padding="5,0"/>
+                </Grid>
+            </Frame>
+
+            <!-- Tabs Switcher -->
+            <Grid ColumnDefinitions="*,*,*" BackgroundColor="#142C16" Padding="6,4">
+                <Button x:Name="TabMushafBtn" Grid.Column="0" Text="📖 المصحف المتزامن" BackgroundColor="#2D6A32" TextColor="White" FontAttributes="Bold" FontSize="12" CornerRadius="8" Margin="2" Clicked="OnTabMushafClicked"/>
+                <Button x:Name="TabQueueBtn" Grid.Column="1" Text="👥 الدور والمشاركون" BackgroundColor="Transparent" TextColor="#B0BEC5" FontSize="12" CornerRadius="8" Margin="2" Clicked="OnTabQueueClicked"/>
+                <Button x:Name="TabChatBtn" Grid.Column="2" Text="💬 المحادثة" BackgroundColor="Transparent" TextColor="#B0BEC5" FontSize="12" CornerRadius="8" Margin="2" Clicked="OnTabChatClicked"/>
+            </Grid>
+        </VerticalStackLayout>
+
+        <!-- 3. Dynamic Content Area -->
+        <Grid Grid.Row="2">
+
+            <!-- TAB 1: المصحف المتزامن -->
+            <Grid x:Name="MushafView" RowDefinitions="Auto,*,Auto" BackgroundColor="#0B170E">
+                <!-- Page & Surah Header -->
+                <Frame Grid.Row="0" BackgroundColor="#1B381E" Padding="12,8" CornerRadius="0" BorderColor="#2E6B34">
+                    <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+                        <Button Grid.Column="0" Text="◀ التالية" BackgroundColor="#265A2A" TextColor="White" FontSize="12" CornerRadius="15" Padding="10,4" Clicked="OnNextPageClicked"/>
                         
-                        <Frame.Triggers>
-                            <DataTrigger TargetType="Frame" Binding="{Binding IsSpeaking}" Value="True">
-                                <Setter Property="BorderColor" Value="#4CAF50" />
-                            </DataTrigger>
-                        </Frame.Triggers>
-                    </Frame>
-                </DataTemplate>
-            </CollectionView.ItemTemplate>
-        </CollectionView>
+                        <VerticalStackLayout Grid.Column="1" VerticalOptions="Center" HorizontalOptions="Center">
+                            <Label x:Name="MushafSurahLabel" Text="سورة الفاتحة" TextColor="#FFD54F" FontSize="15" FontAttributes="Bold" HorizontalOptions="Center"/>
+                            <Label x:Name="MushafPageLabel" Text="صفحة 1" TextColor="#C8E6C9" FontSize="12" HorizontalOptions="Center"/>
+                        </VerticalStackLayout>
 
-        <!-- Footer Controls -->
-        <StackLayout Grid.Row="2" Spacing="10" Margin="20,10,20,20">
-            <!-- Sheikh Control: Mute My Mic -->
-            <Button Text="تبديل حالة المايك الخاص بي" 
-                    BackgroundColor="#388E3C" 
-                    TextColor="White" 
-                    CornerRadius="25" 
-                    Command="{Binding ToggleMyMuteCommand}" 
-                    IsVisible="{Binding IsCurrentUserSheikh}"/>
+                        <Button Grid.Column="2" Text="السابقة ▶" BackgroundColor="#265A2A" TextColor="White" FontSize="12" CornerRadius="15" Padding="10,4" Clicked="OnPrevPageClicked" Margin="0,0,6,0"/>
 
-            <!-- Student Control: Raise Hand -->
-            <Button Text="رفع / خفض اليد ✋" 
-                    BackgroundColor="#FF9800" 
-                    TextColor="White" 
-                    CornerRadius="25" 
-                    Command="{Binding ToggleMyHandCommand}" 
-                    IsVisible="{Binding IsCurrentUserNotSheikh}"/>
+                        <!-- Sheikh Send Tajweed Tip Button -->
+                        <Button Grid.Column="3" Text="تنبيه ✏️" BackgroundColor="#F57C00" TextColor="White" FontSize="11" CornerRadius="15" Padding="8,4" Clicked="OnSendTajweedNoticeClicked" IsVisible="{Binding IsCurrentUserSheikh}"/>
+                    </Grid>
+                </Frame>
 
-            <!-- Leave Button -->
-            <Button x:Name="LeaveButton" 
-                    Text="مغادرة المقرأة" 
-                    BackgroundColor="#D32F2F" 
-                    TextColor="White" 
-                    CornerRadius="25" 
-                    Clicked="OnLeaveClicked"/>
-        </StackLayout>
+                <!-- Mushaf Page Image with Pinch/Pan Zoom -->
+                <ScrollView Grid.Row="1" Orientation="Both" HorizontalScrollBarVisibility="Never" VerticalScrollBarVisibility="Never">
+                    <Grid x:Name="MushafImageContainer" VerticalOptions="CenterAndExpand" HorizontalOptions="CenterAndExpand">
+                        <ActivityIndicator x:Name="PageLoadingIndicator" IsRunning="True" Color="#81C784" WidthRequest="40" HeightRequest="40" VerticalOptions="Center" HorizontalOptions="Center"/>
+                        <Image x:Name="MushafImage" 
+                               Aspect="AspectFit"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center"
+                               Loaded="OnMushafImageLoaded"/>
+                    </Grid>
+                </ScrollView>
 
-        <!-- Hidden WebView for Agora Audio SDK -->
-        <WebView Grid.Row="3" x:Name="AgoraWebView" HeightRequest="1" WidthRequest="1" Opacity="0.01" />
-        
+                <!-- Sync hint footer -->
+                <Frame Grid.Row="2" BackgroundColor="#142C16" Padding="10,4" CornerRadius="0" BorderColor="Transparent">
+                    <Label Text="🔗 التقليب متزامن لجميع الحاضرين في المقرأة" TextColor="#81C784" FontSize="11" HorizontalOptions="Center"/>
+                </Frame>
+            </Grid>
+
+            <!-- TAB 2: طابور الدور والمشاركون -->
+            <Grid x:Name="QueueView" RowDefinitions="Auto,*" BackgroundColor="#0F2012" IsVisible="False">
+                <!-- Queue Info Bar -->
+                <Frame Grid.Row="0" Margin="10,8,10,4" BackgroundColor="#183D1B" CornerRadius="10" Padding="12,8" BorderColor="#2E6B34">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="طابور التسميع المنظم بالترتيب الزمني ⏱️" TextColor="#E8F5E9" FontSize="13" FontAttributes="Bold" VerticalOptions="Center"/>
+                        <Button Grid.Column="1" Text="الدور التالي ⏭️" BackgroundColor="#388E3C" TextColor="White" FontSize="11" CornerRadius="12" Padding="8,4" Clicked="OnNextQueueStudentClicked" IsVisible="{Binding IsCurrentUserSheikh}"/>
+                    </Grid>
+                </Frame>
+
+                <!-- Participants List -->
+                <CollectionView Grid.Row="1" x:Name="ParticipantsList" Margin="10,4">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Frame Margin="0,5" Padding="12" CornerRadius="12" BorderColor="#2E6B34" HasShadow="True" BackgroundColor="#1A381E">
+                                <Grid ColumnDefinitions="Auto,*,Auto,Auto">
+
+                                    <!-- Queue Badge or Status Dot -->
+                                    <HorizontalStackLayout Grid.Column="0" VerticalOptions="Center" Margin="0,0,10,0" Spacing="6">
+                                        <!-- Queue Rank Badge (shows if hand raised) -->
+                                        <Frame IsVisible="{Binding IsHandRaised}" BackgroundColor="#FF9800" CornerRadius="10" Padding="6,2" BorderColor="Transparent" VerticalOptions="Center">
+                                            <Label Text="{Binding QueueOrder, StringFormat='دور #{0}'}" TextColor="#1B381D" FontSize="10" FontAttributes="Bold"/>
+                                        </Frame>
+
+                                        <!-- Mic Status Circle -->
+                                        <Ellipse WidthRequest="14" HeightRequest="14" Fill="#F44336" VerticalOptions="Center">
+                                            <Ellipse.Triggers>
+                                                <DataTrigger TargetType="Ellipse" Binding="{Binding IsMuted}" Value="False">
+                                                    <Setter Property="Fill" Value="#4CAF50" />
+                                                </DataTrigger>
+                                            </Ellipse.Triggers>
+                                        </Ellipse>
+                                    </HorizontalStackLayout>
+
+                                    <!-- Participant Name and Tag -->
+                                    <VerticalStackLayout Grid.Column="1" VerticalOptions="Center">
+                                        <HorizontalStackLayout Spacing="6">
+                                            <Label Text="{Binding Name}" FontSize="15" FontAttributes="Bold" TextColor="#F0DFB0" VerticalOptions="Center"/>
+                                            <!-- Sheikh Badge -->
+                                            <Frame IsVisible="{Binding IsSheikh}" BackgroundColor="#FBC02D" CornerRadius="8" Padding="5,1" BorderColor="Transparent">
+                                                <Label Text="الشيخ 👑" TextColor="#1B381D" FontSize="9" FontAttributes="Bold"/>
+                                            </Frame>
+                                        </HorizontalStackLayout>
+
+                                        <Label Text="يتلو الآن 🎙️" TextColor="#81C784" FontSize="11" IsVisible="{Binding IsSpeaking}"/>
+                                    </VerticalStackLayout>
+
+                                    <!-- Hand Raised Icon -->
+                                    <Label Grid.Column="2" Text="✋" IsVisible="{Binding IsHandRaised}" VerticalOptions="Center" FontSize="18" Margin="0,0,10,0" />
+
+                                    <!-- Sheikh Action Buttons -->
+                                    <HorizontalStackLayout Grid.Column="3" Spacing="6" IsVisible="{Binding BindingContext.IsCurrentUserSheikh, Source={x:Reference ParticipantsList}}">
+                                        <!-- Toggle Mic Button -->
+                                        <Button Text="فتح المايك" 
+                                                BackgroundColor="#388E3C"
+                                                TextColor="White"
+                                                FontSize="11"
+                                                Padding="8,4"
+                                                CornerRadius="12"
+                                                Command="{Binding BindingContext.ToggleMuteCommand, Source={x:Reference ParticipantsList}}"
+                                                CommandParameter="{Binding .}">
+                                            <Button.Triggers>
+                                                <DataTrigger TargetType="Button" Binding="{Binding IsMuted}" Value="False">
+                                                    <Setter Property="Text" Value="كتم المايك" />
+                                                    <Setter Property="BackgroundColor" Value="#D32F2F" />
+                                                </DataTrigger>
+                                                <DataTrigger TargetType="Button" Binding="{Binding IsSheikh}" Value="True">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </DataTrigger>
+                                            </Button.Triggers>
+                                        </Button>
+
+                                        <!-- Evaluate Button -->
+                                        <Button Text="تقييم ⭐"
+                                                BackgroundColor="#FFA000"
+                                                TextColor="#1B381D"
+                                                FontSize="11"
+                                                Padding="6,4"
+                                                FontAttributes="Bold"
+                                                CornerRadius="12"
+                                                Clicked="OnEvaluateStudentRowClicked"
+                                                CommandParameter="{Binding .}">
+                                            <Button.Triggers>
+                                                <DataTrigger TargetType="Button" Binding="{Binding IsSheikh}" Value="True">
+                                                    <Setter Property="IsVisible" Value="False" />
+                                                </DataTrigger>
+                                            </Button.Triggers>
+                                        </Button>
+                                    </HorizontalStackLayout>
+                                </Grid>
+                            </Frame>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Grid>
+
+            <!-- TAB 3: محادثة الغرفة (Live Chat) -->
+            <Grid x:Name="ChatView" RowDefinitions="Auto,*,Auto" BackgroundColor="#0F2012" IsVisible="False">
+                <!-- Chat Control Header for Sheikh -->
+                <Frame Grid.Row="0" Margin="10,6" BackgroundColor="#183D1B" Padding="10,6" CornerRadius="10" BorderColor="#2E6B34" IsVisible="{Binding IsCurrentUserSheikh}">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="إدارة محادثة الغرفة" TextColor="#E0E0E0" FontSize="12" VerticalOptions="Center"/>
+                        <Button Grid.Column="1" x:Name="ToggleChatLockBtn" Text="قفل الشات 🔒" BackgroundColor="#C62828" TextColor="White" FontSize="11" CornerRadius="10" Padding="8,4" Clicked="OnToggleChatLockClicked"/>
+                    </Grid>
+                </Frame>
+
+                <!-- Messages List -->
+                <CollectionView Grid.Row="1" x:Name="ChatMessagesList" Margin="10,4">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate>
+                            <Frame Margin="0,4" Padding="10" CornerRadius="10" BorderColor="#2E6B34" BackgroundColor="#183D1B">
+                                <Grid ColumnDefinitions="Auto,*">
+                                    <VerticalStackLayout Grid.Column="0" Spacing="2" Margin="0,0,10,0">
+                                        <HorizontalStackLayout Spacing="4">
+                                            <Label Text="{Binding SenderName}" FontSize="12" FontAttributes="Bold" TextColor="#FFD54F"/>
+                                            <Frame IsVisible="{Binding IsSheikh}" BackgroundColor="#FBC02D" CornerRadius="6" Padding="4,0" BorderColor="Transparent">
+                                                <Label Text="الشيخ" TextColor="#1B381D" FontSize="8" FontAttributes="Bold"/>
+                                            </Frame>
+                                        </HorizontalStackLayout>
+                                        <Label Text="{Binding Timestamp, StringFormat='{0:hh:mm tt}'}" FontSize="9" TextColor="#9E9E9E"/>
+                                    </VerticalStackLayout>
+                                    
+                                    <Label Grid.Column="1" Text="{Binding Text}" TextColor="#E8F5E9" FontSize="13" LineBreakMode="WordWrap" VerticalOptions="Center"/>
+                                </Grid>
+                            </Frame>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+
+                <!-- Chat Input Box -->
+                <Frame Grid.Row="2" Margin="10,6,10,12" BackgroundColor="#183D1B" Padding="8,4" CornerRadius="20" BorderColor="#388E3C">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Entry Grid.Column="0" x:Name="ChatMessageEntry" Placeholder="اكتب رسالة أو استفساراً..." PlaceholderColor="#81C784" TextColor="White" FontSize="13" VerticalOptions="Center"/>
+                        <Button Grid.Column="1" Text="إرسال" BackgroundColor="#388E3C" TextColor="White" FontSize="12" FontAttributes="Bold" CornerRadius="16" Padding="12,6" Clicked="OnSendChatMessageClicked"/>
+                    </Grid>
+                </Frame>
+            </Grid>
+        </Grid>
+
+        <!-- 4. Footer Controls -->
+        <Frame Grid.Row="3" BackgroundColor="#183D1B" CornerRadius="0" Padding="15,10" BorderColor="#2E6B34">
+            <Grid ColumnDefinitions="*,*,*">
+                <!-- Sheikh Control: Mute My Mic / Student Hand -->
+                <Button Grid.Column="0" x:Name="PrimaryActionBtn" 
+                        Text="المايك الخاص بي 🎙️" 
+                        BackgroundColor="#2E7D32" 
+                        TextColor="White" 
+                        FontSize="12" 
+                        FontAttributes="Bold"
+                        CornerRadius="20" 
+                        Margin="4" 
+                        Clicked="OnPrimaryActionClicked"/>
+
+                <!-- Secondary Quick Action -->
+                <Button Grid.Column="1" x:Name="SecondaryActionBtn" 
+                        Text="تنبيه تجويد ✏️" 
+                        BackgroundColor="#E65100" 
+                        TextColor="White" 
+                        FontSize="12" 
+                        FontAttributes="Bold"
+                        CornerRadius="20" 
+                        Margin="4" 
+                        Clicked="OnSecondaryActionClicked"/>
+
+                <!-- Leave Room -->
+                <Button Grid.Column="2" 
+                        Text="مغادرة ✕" 
+                        BackgroundColor="#C62828" 
+                        TextColor="White" 
+                        FontSize="12" 
+                        FontAttributes="Bold"
+                        CornerRadius="20" 
+                        Margin="4" 
+                        Clicked="OnLeaveClicked"/>
+            </Grid>
+        </Frame>
+
+        <!-- 5. Hidden Audio WebView for Agora RTC -->
+        <WebView Grid.Row="4" x:Name="AgoraWebView" HeightRequest="1" WidthRequest="1" Opacity="0.01" />
+
     </Grid>
 
 </ContentPage>

@@ -17,7 +17,8 @@
             <!-- Header -->
             <Border Grid.Row="0" BackgroundColor="#5A8F5A" StrokeShape="RoundRectangle 25,25,0,0" Padding="15,10">
                 <Grid ColumnDefinitions="*, Auto">
-                    <Label Text="إنشاء ختمة" 
+                    <Label x:Name="PopupTitleLabel"
+                           Text="إنشاء ختمة" 
                            TextColor="White" 
                            FontSize="20" 
                            FontAttributes="Bold" 
@@ -37,8 +38,8 @@
             </Border>
 
             <!-- Body -->
-            <ScrollView Grid.Row="1" MaximumHeightRequest="600">
-                <VerticalStackLayout Padding="20" Spacing="15" FlowDirection="RightToLeft">
+            <ScrollView Grid.Row="1" MaximumHeightRequest="620">
+                <VerticalStackLayout Padding="20" Spacing="14" FlowDirection="RightToLeft">
                     
                     <!-- Bookmark Selection -->
                     <VerticalStackLayout Spacing="5" HorizontalOptions="Center">
@@ -79,11 +80,11 @@
                                 <Label Text="🔖" FontSize="24" TextColor="#5EB670" HorizontalOptions="Center" VerticalOptions="Center"/>
                             </Border>
                         </HorizontalStackLayout>
-                        <Label Text="سيتم إنشاء علامة مرجعية مرتبطة بالختمة، يمكنك استخدامها لتتبع التقدم في الختمة."
+                        <Label Text="سيتم ربط لون العلامة المرجعية ببطاقة الختمة ومؤشر القراءة في المصحف."
                                TextColor="#7F8C8D"
                                FontSize="12"
                                HorizontalTextAlignment="Center"
-                               Margin="0,5"/>
+                               Margin="0,4"/>
                     </VerticalStackLayout>
 
                     <!-- Khatmah Name -->
@@ -95,37 +96,98 @@
                                HorizontalTextAlignment="Center"/>
                     </Border>
 
+                    <!-- Start Point Selector (Create Mode) -->
+                    <VerticalStackLayout x:Name="StartPointSection" Spacing="6">
+                        <Label Text="🚩 نقطة البداية:" TextColor="#2C3E50" FontSize="14" FontAttributes="Bold"/>
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                            <Border x:Name="StartCurrentBorder" Grid.Column="0" StrokeShape="RoundRectangle 10" BackgroundColor="#E0F2E0" Stroke="#5EB670" StrokeThickness="2" Padding="8,7">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnStartOptionTapped" CommandParameter="current"/>
+                                </Border.GestureRecognizers>
+                                <Label x:Name="StartCurrentLabel" Text="صفحتي الحالية (ص 1)" FontSize="12" FontAttributes="Bold" TextColor="#1B4D1B" HorizontalOptions="Center" HorizontalTextAlignment="Center"/>
+                            </Border>
+                            <Border x:Name="StartBeginningBorder" Grid.Column="1" StrokeShape="RoundRectangle 10" BackgroundColor="White" Stroke="#D5D5D5" StrokeThickness="1" Padding="8,7">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnStartOptionTapped" CommandParameter="beginning"/>
+                                </Border.GestureRecognizers>
+                                <Label Text="بداية المصحف (ص 1)" FontSize="12" FontAttributes="Bold" TextColor="#2C3E50" HorizontalOptions="Center" HorizontalTextAlignment="Center"/>
+                            </Border>
+                        </Grid>
+                    </VerticalStackLayout>
+
+                    <!-- Current Page Adjuster (Edit Mode) -->
+                    <Grid x:Name="EditCurrentPageSection" ColumnDefinitions="Auto, *, Auto" IsVisible="False">
+                        <Label Text="📍" FontSize="19" VerticalOptions="Center"/>
+                        <Label Grid.Column="1" Text="الصفحة الحالية" TextColor="#2C3E50" FontSize="15" Margin="10,0" VerticalOptions="Center"/>
+                        <Border Grid.Column="2" StrokeShape="RoundRectangle 10" BackgroundColor="White" Padding="5" Stroke="Transparent">
+                            <HorizontalStackLayout Spacing="10">
+                                <Button Text="+" Clicked="OnIncreaseCurrentPage" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
+                                <Label x:Name="CurrentPageEditLabel" Text="1" VerticalOptions="Center" TextColor="#2C3E50" FontAttributes="Bold"/>
+                                <Button Text="-" Clicked="OnDecreaseCurrentPage" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
+                            </HorizontalStackLayout>
+                        </Border>
+                    </Grid>
+
                     <!-- Scope Section -->
-                    <VerticalStackLayout Spacing="5">
+                    <VerticalStackLayout Spacing="4">
                         <Grid ColumnDefinitions="Auto, *, Auto">
                             <Label Text="📖" FontSize="20" VerticalOptions="Center"/>
                             <HorizontalStackLayout Grid.Column="1" Spacing="5" Margin="10,0" VerticalOptions="Center">
                                 <Label Text="نطاق الختمة:" TextColor="#2C3E50" FontSize="15" FontAttributes="Bold"/>
-                                <Label x:Name="ScopeValueLabel" Text="كامل المصحف (30 جزء)" TextColor="#5EB670" FontSize="15" FontAttributes="Bold"/>
+                                <Label x:Name="ScopeValueLabel" Text="كامل المصحف (30 جزء)" TextColor="#5EB670" FontSize="14" FontAttributes="Bold"/>
                             </HorizontalStackLayout>
-                            <Label Grid.Column="2" Text="ⓘ" TextColor="#3498db" FontSize="18" VerticalOptions="Center"/>
                         </Grid>
                         
-                        <Grid ColumnDefinitions="Auto, *, Auto" Margin="0,10">
-                            <Label Text="الجزء 1" FontSize="12" TextColor="#7F8C8D" VerticalOptions="Center"/>
+                        <Grid ColumnDefinitions="Auto, *, Auto" Margin="0,6">
+                            <Label x:Name="ScopeStartJuzLabel" Text="الجزء 1" FontSize="12" TextColor="#7F8C8D" VerticalOptions="Center"/>
                             <Slider Grid.Column="1" x:Name="ScopeSlider" Minimum="1" Maximum="30" Value="30" MinimumTrackColor="#5EB670" MaximumTrackColor="#D5D5D5" ThumbColor="#5EB670"/>
                             <Label Grid.Column="2" Text="الجزء 30" FontSize="12" TextColor="#7F8C8D" VerticalOptions="Center"/>
                         </Grid>
                     </VerticalStackLayout>
 
                     <!-- Duration Section -->
-                    <Grid ColumnDefinitions="Auto, *, Auto">
-                        <Label Text="📊" FontSize="20" VerticalOptions="Center"/>
-                        <Label Grid.Column="1" Text="المدة (الأيام)" TextColor="#2C3E50" FontSize="15" Margin="10,0" VerticalOptions="Center"/>
-                        
-                        <Border Grid.Column="2" StrokeShape="RoundRectangle 10" BackgroundColor="White" Padding="5" Stroke="Transparent">
-                            <HorizontalStackLayout Spacing="10">
-                                <Button Text="+" Clicked="OnIncreaseDays" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
-                                <Label x:Name="DurationLabel" Text="30" VerticalOptions="Center" TextColor="#2C3E50" FontAttributes="Bold"/>
-                                <Button Text="-" Clicked="OnDecreaseDays" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
-                            </HorizontalStackLayout>
-                        </Border>
-                    </Grid>
+                    <VerticalStackLayout Spacing="8">
+                        <Grid ColumnDefinitions="Auto, *, Auto">
+                            <Label Text="📊" FontSize="20" VerticalOptions="Center"/>
+                            <Label Grid.Column="1" Text="المدة (الأيام)" TextColor="#2C3E50" FontSize="15" Margin="10,0" VerticalOptions="Center"/>
+                            
+                            <Border Grid.Column="2" StrokeShape="RoundRectangle 10" BackgroundColor="White" Padding="5" Stroke="Transparent">
+                                <HorizontalStackLayout Spacing="10">
+                                    <Button Text="+" Clicked="OnIncreaseDays" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
+                                    <Label x:Name="DurationLabel" Text="30" VerticalOptions="Center" TextColor="#2C3E50" FontAttributes="Bold"/>
+                                    <Button Text="-" Clicked="OnDecreaseDays" BackgroundColor="Transparent" TextColor="#5EB670" FontAttributes="Bold" WidthRequest="30" Padding="0"/>
+                                </HorizontalStackLayout>
+                            </Border>
+                        </Grid>
+
+                        <!-- Quick Duration Presets -->
+                        <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                            <Border x:Name="Preset7Border" Grid.Column="0" StrokeShape="RoundRectangle 8" BackgroundColor="White" Stroke="#D5D5D5" StrokeThickness="1" Padding="4,6">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDurationPresetTapped" CommandParameter="7"/>
+                                </Border.GestureRecognizers>
+                                <Label Text="7 أيام" FontSize="11" FontAttributes="Bold" TextColor="#2C3E50" HorizontalOptions="Center"/>
+                            </Border>
+                            <Border x:Name="Preset15Border" Grid.Column="1" StrokeShape="RoundRectangle 8" BackgroundColor="White" Stroke="#D5D5D5" StrokeThickness="1" Padding="4,6">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDurationPresetTapped" CommandParameter="15"/>
+                                </Border.GestureRecognizers>
+                                <Label Text="15 يوم" FontSize="11" FontAttributes="Bold" TextColor="#2C3E50" HorizontalOptions="Center"/>
+                            </Border>
+                            <Border x:Name="Preset30Border" Grid.Column="2" StrokeShape="RoundRectangle 8" BackgroundColor="#E0F2E0" Stroke="#5EB670" StrokeThickness="2" Padding="4,6">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDurationPresetTapped" CommandParameter="30"/>
+                                </Border.GestureRecognizers>
+                                <Label Text="30 يوم" FontSize="11" FontAttributes="Bold" TextColor="#1B4D1B" HorizontalOptions="Center"/>
+                            </Border>
+                            <Border x:Name="Preset60Border" Grid.Column="3" StrokeShape="RoundRectangle 8" BackgroundColor="White" Stroke="#D5D5D5" StrokeThickness="1" Padding="4,6">
+                                <Border.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="OnDurationPresetTapped" CommandParameter="60"/>
+                                </Border.GestureRecognizers>
+                                <Label Text="60 يوم" FontSize="11" FontAttributes="Bold" TextColor="#2C3E50" HorizontalOptions="Center"/>
+                            </Border>
+                        </Grid>
+                    </VerticalStackLayout>
 
                     <!-- Reading Days -->
                     <Grid ColumnDefinitions="Auto, *, Auto">
@@ -158,8 +220,9 @@
                         </Border>
                     </Grid>
 
-                    <!-- Create Button -->
-                    <Button Text="إنشاء" 
+                    <!-- Create / Save Button -->
+                    <Button x:Name="SubmitButton"
+                            Text="إنشاء" 
                             BackgroundColor="#5EB670" 
                             TextColor="White" 
                             FontAttributes="Bold" 

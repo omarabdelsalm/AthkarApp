@@ -66,6 +66,11 @@ public static class MauiProgram
             client.Timeout = TimeSpan.FromMinutes(5); // زيادة الوقت للمزامنة الكاملة
         });
 
+        builder.Services.AddHttpClient<IMushafPageImageService, MushafPageImageService>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(30);
+        });
+
         builder.Services.AddHttpClient<IPrayerService, PrayerService>(client =>
         {
             client.Timeout = TimeSpan.FromSeconds(30);

@@ -74,6 +74,28 @@ public class QuranDatabase
         return await _database.Table<Ayah>().Where(a => a.Number == ayahNumber).FirstOrDefaultAsync();
     }
 
+    public async Task<List<Ayah>> SearchAyahsAsync(string query, int maxResults = 30)
+    {
+        await Init();
+        if (string.IsNullOrWhiteSpace(query)) return new List<Ayah>();
+
+        string cleanQuery = query.Trim();
+        var results = await _database.Table<Ayah>()
+                                     .Where(a => a.Text.Contains(cleanQuery))
+                                     .Take(maxResults)
+                                     .ToListAsync();
+
+        if (results.Any())
+        {
+            var surahs = await GetSurahsAsync();
+            foreach (var ayah in results)
+            {
+                ayah.Surah = surahs.FirstOrDefault(s => s.Number == ayah.SurahNumber);
+            }
+        }
+        return results;
+    }
+
     public async Task SaveSurahsAsync(List<Surah> surahs)
     {
         await Init();

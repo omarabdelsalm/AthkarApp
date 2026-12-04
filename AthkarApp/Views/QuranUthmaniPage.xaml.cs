@@ -1,28 +1,44 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Controls;
+using AthkarApp.Models;
 using AthkarApp.Services;
 
 namespace AthkarApp.Views
 {
     [QueryProperty(nameof(SurahNumber), "SurahNumber")]
+    [QueryProperty(nameof(TargetPage), "PageNumber")]
     public partial class QuranUthmaniPage : ContentPage
     {
         private readonly IQuranApiService _quranApiService;
-        private int _currentPage = 1;
         private int _surahNumber = 1;
+        private int _targetPage = 1;
         private bool _isAutoScrolling = false;
-        private int _scrollSpeed = 1;
+        private double _scrollSpeed = 1.0;
+        private int _startPage = 1;
 
         public int SurahNumber
         {
             get => _surahNumber;
             set
             {
-                _surahNumber = value;
-                LoadSurahInitialPage();
+                _surahNumber = Math.Clamp(value, 1, 114);
+                _ = LoadSurahContentAsync();
+            }
+        }
+
+        public int TargetPage
+        {
+            get => _targetPage;
+            set
+            {
+                if (value >= 1 && value <= 604)
+                {
+                    _targetPage = value;
+                }
             }
         }
 
@@ -32,38 +48,49 @@ namespace AthkarApp.Views
             _quranApiService = quranApiService;
         }
 
-        private async void LoadSurahInitialPage()
+        protected override void OnAppearing()
         {
-            try
+            base.OnAppearing();
+            if (_surahNumber >= 1 && _surahNumber <= 114)
             {
-                var ayahs = await _quranApiService.GetAyahsAsync(_surahNumber);
-                if (ayahs != null && ayahs.Any())
-                {
-                    _currentPage = ayahs.First().Page;
-                }
-                else
-                {
-                    _currentPage = 1;
-                }
-                await LoadQuranContentAsync();
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert("خطأ", "حدث خطأ أثناء تحميل السورة: " + ex.Message, "حسناً");
+                _ = LoadSurahContentAsync();
             }
         }
 
-        private async Task LoadQuranContentAsync()
+        protected override void OnDisappearing()
+        {
+            base.OnDisappearing();
+            StopAutoScroll();
+        }
+
+        private async Task LoadSurahContentAsync()
         {
             try
             {
-                if (_currentPage < 1) _currentPage = 1;
-                if (_currentPage > 604) _currentPage = 604;
+                PageLoadingIndicator.IsRunning = true;
+                PageLoadingIndicator.IsVisible = true;
 
-                var pageData = await _quranApiService.GetPageAsync(_currentPage);
-                var ayahs = pageData.Ayahs;
-                string htmlContent = GenerateQuranHtml(ayahs, _currentPage);
-                
+                // 1. تحديد بيانات السورة
+                var surahInfo = MushafPageImageService.AllSurahs.FirstOrDefault(s => s.SurahNumber == _surahNumber);
+                string surahName = surahInfo.SurahName ?? $"السورة {_surahNumber}";
+                string revelation = surahInfo.RevelationType ?? "";
+                _startPage = surahInfo.StartPage > 0 ? surahInfo.StartPage : 1;
+
+                if (_targetPage > 1 && _targetPage >= _startPage)
+                {
+                    _startPage = _targetPage;
+                }
+
+                SurahTitleLabel.Text = $"سورة {surahName}";
+                SurahSubLabel.Text = $"{revelation} | عدد الآيات: {surahInfo.NumberOfAyahs} | ص {_startPage}";
+                SwitchButtonLabel.Text = $"المصحف الورقي (ص {_startPage})";
+
+                // 2. جلب آيات السورة
+                var ayahs = await _quranApiService.GetAyahsAsync(_surahNumber);
+
+                // 3. بناء صفحة HTML التفاعلية الفاخرة
+                string htmlContent = GenerateQuranHtml(ayahs, surahName, revelation, _surahNumber, _startPage);
+
                 var htmlSource = new HtmlWebViewSource
                 {
                     Html = htmlContent
@@ -74,116 +101,85 @@ namespace AthkarApp.Views
 #endif
 
                 QuranWebView.Source = htmlSource;
+
+                PageLoadingIndicator.IsRunning = false;
+                PageLoadingIndicator.IsVisible = false;
+
+                // إعادة تعيين أزرار التمرير
+                StopAutoScroll();
             }
             catch (Exception ex)
             {
-                await DisplayAlert("خطأ", "تعذر تحميل المصحف: " + ex.Message, "حسناً");
+                PageLoadingIndicator.IsRunning = false;
+                PageLoadingIndicator.IsVisible = false;
+                await DisplayAlert("خطأ", "تعذر تحميل السورة: " + ex.Message, "حسناً");
             }
         }
 
-        private void OnWebViewNavigating(object sender, WebNavigatingEventArgs e)
-        {
-            if (e.Url.StartsWith("mushaf://"))
-            {
-                e.Cancel = true;
-                string action = e.Url.Replace("mushaf://", "");
-                
-                if (action == "next")
-                {
-                    _currentPage++;
-                    _ = LoadQuranContentAsync();
-                }
-                else if (action == "prev")
-                {
-                    _currentPage--;
-                    _ = LoadQuranContentAsync();
-                }
-            }
-        }
-
-        private string GenerateQuranHtml(System.Collections.Generic.List<AthkarApp.Models.Ayah> ayahsList, int pageNum)
+        private string GenerateQuranHtml(List<Ayah> ayahsList, string surahName, string revelation, int surahNum, int startPage)
         {
             string fontFaceCss = @"@font-face {
                 font-family: 'KFGQPC Uthman Taha Naskh';
                 src: url('UthmanicHafs.ttf') format('truetype');
             }";
 
+            string surahNumberArabic = surahNum.ToString()
+                .Replace("0", "٠").Replace("1", "١").Replace("2", "٢")
+                .Replace("3", "٣").Replace("4", "٤").Replace("5", "٥")
+                .Replace("6", "٦").Replace("7", "٧").Replace("8", "٨").Replace("9", "٩");
+
             StringBuilder ayahsHtml = new StringBuilder();
-            string currentSurahName = "";
-            string surahNumberArabic = "";
-            string revelationType = "";
 
-            if (ayahsList != null && ayahsList.Any())
+            if (ayahsList != null && ayahsList.Count > 0)
             {
-                var firstAyah = ayahsList.First();
-                if (firstAyah.Surah != null)
-                {
-                    string name = firstAyah.Surah.Name.Replace("سورة", "").Trim();
-                    currentSurahName = "سُورَةُ " + name;
-                    
-                    revelationType = firstAyah.Surah.RevelationType;
-                    if (revelationType == "Meccan" || revelationType == "مكية") revelationType = "مكية";
-                    else if (revelationType == "Medinan" || revelationType == "مدنية") revelationType = "مدنية";
-                    
-                    surahNumberArabic = firstAyah.Surah.Number.ToString()
-                        .Replace("0", "٠").Replace("1", "١").Replace("2", "٢")
-                        .Replace("3", "٣").Replace("4", "٤").Replace("5", "٥")
-                        .Replace("6", "٦").Replace("7", "٧").Replace("8", "٨").Replace("9", "٩");
-                }
-                else
-                {
-                    currentSurahName = "سُورَةُ " + firstAyah.SurahNumber;
-                    surahNumberArabic = firstAyah.SurahNumber.ToString();
-                    revelationType = "";
-                }
-
                 foreach (var ayah in ayahsList)
                 {
-                    string ayahText = ayah.Text;
+                    string ayahText = ayah.Text ?? string.Empty;
 
-                    if (ayah.NumberInSurah == 1 && ayah.SurahNumber != 1 && ayah.SurahNumber != 9)
+                    // معالجة البسملة في الآية الأولى لغير الفاتحة والتوبة
+                    if (ayah.NumberInSurah == 1 && surahNum != 1 && surahNum != 9)
                     {
-                        // استخراج البسملة من بداية الآية الأولى لتجنب تكرارها وعرضها بشكل منسق في المنتصف
                         string bismillahPattern1 = "ٱلرَّحِيمِ";
                         string bismillahPattern2 = "الرَّحِيمِ";
-                        
+
                         int idx1 = ayahText.IndexOf(bismillahPattern1);
                         int idx2 = ayahText.IndexOf(bismillahPattern2);
-                        
                         int matchIdx = -1;
                         int patternLen = 0;
-                        
+
                         if (idx1 > 0 && idx1 < 50) { matchIdx = idx1; patternLen = bismillahPattern1.Length; }
                         else if (idx2 > 0 && idx2 < 50) { matchIdx = idx2; patternLen = bismillahPattern2.Length; }
-                        
+
                         if (matchIdx != -1)
                         {
                             string extractedBismillah = ayahText.Substring(0, matchIdx + patternLen).Trim();
                             ayahText = ayahText.Substring(matchIdx + patternLen).Trim();
-                            
-                            // إزالة أي رموز أو مسافات إضافية في بداية الآية
-                            if (ayahText.StartsWith("بِسْمِ")) ayahText = ayahText.Replace("بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", "").Trim();
-                            
                             ayahsHtml.Append($"<div class='bismillah'>{extractedBismillah}</div>");
                         }
-                        else 
+                        else
                         {
-                            // في حال لم يتمكن من العثور عليها بدقة، نضع البسملة الافتراضية
                             ayahsHtml.Append("<div class='bismillah'>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</div>");
                         }
                     }
-                    
-                    ayahsHtml.Append($"{ayahText} <span class='ayah-number'>﴿{ayah.NumberInSurah}﴾</span> ");
+
+                    string ayahNumArabic = ayah.NumberInSurah.ToString()
+                        .Replace("0", "٠").Replace("1", "١").Replace("2", "٢")
+                        .Replace("3", "٣").Replace("4", "٤").Replace("5", "٥")
+                        .Replace("6", "٦").Replace("7", "٧").Replace("8", "٨").Replace("9", "٩");
+
+                    ayahsHtml.Append($"{ayahText} <span class='ayah-number'>﴿{ayahNumArabic}﴾</span> ");
                 }
             }
             else
             {
-                ayahsHtml.Append("<div style='text-align:center;'>جاري تحميل الصفحة، تأكد من اتصالك بالإنترنت إذا لم تقم بمزامنة المصحف.</div>");
-                currentSurahName = "المصحف";
+                ayahsHtml.Append("<div style='text-align:center; padding: 40px;'>جاري تحميل الآيات...</div>");
             }
 
-            return $@"
-<!DOCTYPE html>
+            // روابط السورة السابقة والتالية
+            string nextSurahLink = surahNum < 114 ? "<a href='mushaf://nextSurah' class='nav-btn'>السورة التالية ◀</a>" : "";
+            string prevSurahLink = surahNum > 1 ? "<a href='mushaf://prevSurah' class='nav-btn'>▶ السورة السابقة</a>" : "";
+
+            return $@"<!DOCTYPE html>
 <html lang='ar' dir='rtl'>
 <head>
     <meta charset='UTF-8'>
@@ -191,264 +187,338 @@ namespace AthkarApp.Views
     <style>
         {fontFaceCss}
         :root {{
-            --primary-color: #000000;
-            --bg-color: #FFF8E7;
-            --border-color: #A97C50;
+            --primary-color: #1A1A1A;
+            --bg-color: #FFFDF8;
+            --border-color: #C5A059;
+            --inner-border: #D4B06A;
+            --accent-green: #1E6B37;
         }}
-        body {{
+        * {{
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }}
+        html, body {{
             background-color: var(--bg-color);
             margin: 0;
-            padding: 10px;
+            padding: 0;
+            width: 100%;
+            overflow-x: hidden;
+            font-family: 'KFGQPC Uthman Taha Naskh', 'Amiri', serif;
+        }}
+        body {{
+            padding: 16px 12px 140px 12px;
             display: flex;
             justify-content: center;
-            overflow-x: hidden;
-            touch-action: pan-y;
         }}
         .mushaf-container {{
-            max-width: 700px;
+            max-width: 820px;
             width: 100%;
-            border: 3px double var(--border-color);
-            padding: 15px 20px;
-            box-sizing: border-box;
+            border: 2px solid var(--border-color);
+            border-radius: 14px;
+            padding: 16px 14px;
             background-color: var(--bg-color);
-            box-shadow: inset 0 0 10px rgba(169, 124, 80, 0.1);
+            box-shadow: 0 4px 15px rgba(197, 160, 89, 0.15);
             position: relative;
-            min-height: 90vh;
         }}
-        
-        /* إطار السورة المزخرف عبر CSS */
+        /* الإطار المزخرف لاسم السورة */
         .surah-header-container {{
             position: relative;
             display: flex;
             justify-content: space-between;
             align-items: center;
-            border: 2px solid var(--border-color);
-            margin-bottom: 25px;
-            margin-top: 10px;
-            background-color: var(--bg-color);
-            height: 50px;
-            box-shadow: inset 0 0 0 2px var(--bg-color), inset 0 0 0 3px var(--border-color);
+            border: 2px solid var(--inner-border);
+            border-radius: 10px;
+            margin-bottom: 22px;
+            margin-top: 4px;
+            background: linear-gradient(135deg, #FFF9ED 0%, #FDF4E2 100%);
+            height: 48px;
+            padding: 0 12px;
         }}
-        
-        .surah-header-container::before, .surah-header-container::after {{
-            content: '';
-            position: absolute;
-            top: 50%;
-            transform: translateY(-50%);
-            width: 44px;
-            height: 44px;
-            border: 2px solid var(--border-color);
-            border-radius: 50%;
-            background-color: var(--bg-color);
-            z-index: 1;
-            box-shadow: inset 0 0 0 2px var(--bg-color), inset 0 0 0 3px var(--border-color);
-        }}
-        .surah-header-container::before {{
-            right: 15px; /* الدائرة اليمنى لرقم السورة (RTL) */
-        }}
-        .surah-header-container::after {{
-            left: 15px; /* الدائرة اليسرى لمكية/مدنية (RTL) */
-        }}
-        
-        .surah-header-right, .surah-header-left {{
-            width: 75px;
-            text-align: center;
-            font-size: 14px;
-            font-family: 'KFGQPC Uthman Taha Naskh', 'Noto Naskh Arabic', serif;
-            color: var(--border-color);
-            z-index: 2;
-            position: relative;
+        .surah-header-badge {{
+            font-size: 13px;
+            color: var(--accent-green);
             font-weight: bold;
         }}
-        
         .surah-header-center {{
             flex-grow: 1;
             text-align: center;
-            font-size: 26px;
-            font-family: 'KFGQPC Uthman Taha Naskh', 'Noto Naskh Arabic', serif;
-            color: var(--primary-color);
-            z-index: 2;
+            font-size: 24px;
+            font-weight: bold;
+            color: var(--accent-green);
         }}
-
         .bismillah {{
             text-align: center;
-            font-family: 'KFGQPC Uthman Taha Naskh', 'Noto Naskh Arabic', serif;
             font-size: 26px;
-            margin-bottom: 25px;
-            color: var(--primary-color);
+            margin: 18px 0 24px 0;
+            color: var(--accent-green);
+            font-weight: bold;
         }}
         .ayahs-content {{
-            font-family: 'KFGQPC Uthman Taha Naskh', 'Noto Naskh Arabic', serif;
-            font-size: 30px;
-            line-height: 2.2;
+            font-size: 32px;
+            line-height: 2.3;
             text-align: justify;
             text-justify: kashida;
             color: var(--primary-color);
+            transition: font-size 0.15s ease, line-height 0.15s ease;
+            word-spacing: 2px;
         }}
         .ayah-number {{
             color: var(--border-color);
-            font-size: 24px;
+            font-size: 0.85em;
+            font-weight: bold;
+            padding: 0 2px;
+            display: inline-block;
         }}
-        .footer {{
-            text-align: center;
-            margin-top: 20px;
-            font-size: 16px;
-            color: #555;
-            font-family: 'Arial', sans-serif;
+        /* أزرار الانتقال بين السور أسفل الصفحة */
+        .surah-navigation {{
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-top: 36px;
+            padding-top: 20px;
+            border-top: 1px dashed var(--inner-border);
+        }}
+        .nav-btn {{
+            text-decoration: none;
+            background-color: #1E6B37;
+            color: #ffffff !important;
+            padding: 10px 18px;
+            border-radius: 20px;
+            font-size: 14px;
+            font-weight: bold;
+            display: inline-block;
         }}
     </style>
 </head>
 <body>
-    <div class='mushaf-container' id='swipeZone'>
+    <div class='mushaf-container'>
         <div class='surah-header-container'>
-            <div class='surah-header-right'>{surahNumberArabic}</div>
-            <div class='surah-header-center' style='white-space: nowrap;'>{currentSurahName}</div>
-            <div class='surah-header-left'>{revelationType}</div>
+            <div class='surah-header-badge'>رقمها: {surahNumberArabic}</div>
+            <div class='surah-header-center'>سُورَةُ {surahName}</div>
+            <div class='surah-header-badge'>{revelation}</div>
         </div>
-        <div class='ayahs-content'>
+
+        <div class='ayahs-content' id='ayahsText'>
             {ayahsHtml.ToString()}
         </div>
-        <div class='footer'>- {pageNum} -</div>
+
+        <div class='surah-navigation'>
+            {prevSurahLink}
+            <span style='font-size: 13px; color: #888;'>الصفحة {startPage}</span>
+            {nextSurahLink}
+        </div>
     </div>
 
     <script>
-        // 1. التنقل عبر السحب (Swipe) - تم تحسين الحساسية
-        let touchstartX = 0;
-        let touchendX = 0;
-        let touchstartY = 0;
-        let touchendY = 0;
-        
-        const zone = document.getElementById('swipeZone');
+        // ==================== حركة التمرير التلقائي السلسة للغاية (60fps/120fps) ====================
+        let isAutoScrolling = false;
+        let speedMultiplier = 1.0;
+        let baseSpeed = 28; // بكسل في الثانية للسرعة 1x
+        let lastTimestamp = 0;
+        let preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+        let userInteracting = false;
+        let resumeTimer = null;
 
-        zone.addEventListener('touchstart', function(event) {{
-            touchstartX = event.changedTouches[0].screenX;
-            touchstartY = event.changedTouches[0].screenY;
-        }}, false);
-
-        zone.addEventListener('touchend', function(event) {{
-            touchendX = event.changedTouches[0].screenX;
-            touchendY = event.changedTouches[0].screenY;
-            handleSwipe();
-        }}, false); 
-
-        function handleSwipe() {{
-            const threshold = 40; // تقليل الحد الأدنى لتسهيل السحب
-            const yThreshold = 80; // السماح بميلان عمودي أكبر قليلاً
-            
-            let swipeDistX = touchendX - touchstartX;
-            let swipeDistY = Math.abs(touchendY - touchstartY);
-            
-            if (swipeDistY > yThreshold) return; 
-            
-            if (swipeDistX > threshold) {{
-                window.location.href = 'mushaf://prev';
-            }} else if (swipeDistX < -threshold) {{
-                window.location.href = 'mushaf://next';
-            }}
-        }}
-
-        // 2. التنقل عبر اللمس (Tap Zones) - الأسهل والأكثر شيوعاً في تطبيقات المصحف
-        zone.addEventListener('click', function(event) {{
-            const screenWidth = window.innerWidth;
-            const clickX = event.clientX;
-            
-            // إذا تم الضغط على الثلث الأيسر من الشاشة (الصفحة التالية)
-            if (clickX < screenWidth * 0.3) {{
-                window.location.href = 'mushaf://next';
-            }} 
-            // إذا تم الضغط على الثلث الأيمن من الشاشة (الصفحة السابقة)
-            else if (clickX > screenWidth * 0.7) {{
-                window.location.href = 'mushaf://prev';
-            }}
-            // الضغط في المنتصف لا يفعل شيئاً (يمكن تخصيصه مستقبلاً لإظهار/إخفاء القوائم)
-        }}, false);
-        // 3. التحرك التلقائي (Auto-Scroll) بحركة فائقة السلاسة (requestAnimationFrame)
-        let autoScrollReqId = null;
-        let lastTime = 0;
-        let scrollAccumulator = 0;
-        
         function startAutoScroll(speed) {{
-            stopAutoScroll();
-            
-            // تحديد السرعة: بكسل في الثانية
-            let pixelsPerSecond = 20; // 1x
-            if(speed == 2) pixelsPerSecond = 45; // 2x
-            if(speed == 3) pixelsPerSecond = 80; // 3x
-            
-            lastTime = performance.now();
-            
-            function step(time) {{
-                const dt = time - lastTime;
-                lastTime = time;
-                
-                // تجميع الأجزاء العشرية للبكسلات لضمان دقة الحركة
-                scrollAccumulator += (pixelsPerSecond * dt) / 1000;
-                
-                if (scrollAccumulator >= 1) {{
-                    let pixelsToScroll = Math.floor(scrollAccumulator);
-                    window.scrollBy(0, pixelsToScroll);
-                    scrollAccumulator -= pixelsToScroll;
-                }}
-                
-                // الاستمرار بالتحرك إذا لم نصل لنهاية الصفحة
-                if ((window.innerHeight + window.scrollY) < document.body.offsetHeight) {{
-                    autoScrollReqId = requestAnimationFrame(step);
-                }} else {{
-                    stopAutoScroll();
-                }}
-            }}
-            
-            autoScrollReqId = requestAnimationFrame(step);
+            speedMultiplier = speed || speedMultiplier;
+            if (isAutoScrolling) return;
+            isAutoScrolling = true;
+            lastTimestamp = performance.now();
+            preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+            requestAnimationFrame(scrollAnimationLoop);
         }}
-        
+
         function stopAutoScroll() {{
-            if(autoScrollReqId) {{
-                cancelAnimationFrame(autoScrollReqId);
-                autoScrollReqId = null;
+            isAutoScrolling = false;
+        }}
+
+        function setSpeed(speed) {{
+            speedMultiplier = speed;
+        }}
+
+        function scrollAnimationLoop(now) {{
+            if (!isAutoScrolling) return;
+
+            if (lastTimestamp === 0) lastTimestamp = now;
+            let delta = (now - lastTimestamp) / 1000;
+            lastTimestamp = now;
+
+            // حماية عند التبديل بين النوافذ
+            if (delta > 0.1) delta = 0.016;
+
+            if (!userInteracting) {{
+                let pixelsToMove = baseSpeed * speedMultiplier * delta;
+                preciseScrollY += pixelsToMove;
+                window.scrollTo(0, preciseScrollY);
+
+                let maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                if (preciseScrollY >= maxScroll - 4) {{
+                    stopAutoScroll();
+                    window.location.href = 'mushaf://scrolledToEnd';
+                    return;
+                }}
+            }} else {{
+                // تزامن تلقائي دقيق عندما يقوم المستخدم باللمس أو التحريك اليدوي
+                preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
             }}
+
+            requestAnimationFrame(scrollAnimationLoop);
+        }}
+
+        // تفادي النط تماماً عند لمس المستخدم للشاشة
+        window.addEventListener('touchstart', function() {{
+            userInteracting = true;
+            preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+        }}, {{ passive: true }});
+
+        window.addEventListener('touchmove', function() {{
+            preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+        }}, {{ passive: true }});
+
+        window.addEventListener('touchend', function() {{
+            preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+            clearTimeout(resumeTimer);
+            resumeTimer = setTimeout(function() {{
+                userInteracting = false;
+                lastTimestamp = performance.now();
+            }}, 250);
+        }}, {{ passive: true }});
+
+        window.addEventListener('scroll', function() {{
+            if (userInteracting) {{
+                preciseScrollY = window.pageYOffset || document.documentElement.scrollTop;
+            }}
+        }}, {{ passive: true }});
+
+        // ==================== تكبير وتصغير حجم الخط ====================
+        let currentFontSize = 32;
+        function changeFontSize(delta) {{
+            currentFontSize = Math.max(22, Math.min(54, currentFontSize + delta));
+            const elem = document.getElementById('ayahsText');
+            if (elem) {{
+                elem.style.fontSize = currentFontSize + 'px';
+                elem.style.lineHeight = (currentFontSize >= 38 ? '2.5' : '2.3');
+            }}
+        }}
+
+        function scrollToTop() {{
+            preciseScrollY = 0;
+            window.scrollTo({{ top: 0, behavior: 'smooth' }});
         }}
     </script>
 </body>
 </html>";
         }
-        // ===================== التحرك التلقائي (Auto-Scroll) =====================
+
+        // ===================== التحكم بالتمرير التلقائي =====================
+
         private void OnAutoScrollClicked(object sender, EventArgs e)
         {
-            if (_isAutoScrolling) StopAutoScroll();
-            else StartAutoScroll();
+            if (_isAutoScrolling)
+            {
+                StopAutoScroll();
+            }
+            else
+            {
+                StartAutoScroll();
+            }
         }
 
         private void StartAutoScroll()
         {
             _isAutoScrolling = true;
-            AutoScrollBtn.Text = "⏹️";
-            SpeedControls.IsVisible = true;
-            _ = QuranWebView.EvaluateJavaScriptAsync($"startAutoScroll({_scrollSpeed});");
+            AutoScrollBtn.Text = "⏸️ إيقاف";
+            AutoScrollBtn.BackgroundColor = Color.FromArgb("#C5A059");
+            _ = QuranWebView.EvaluateJavaScriptAsync($"startAutoScroll({_scrollSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)});");
         }
 
         private void StopAutoScroll()
         {
             _isAutoScrolling = false;
-            AutoScrollBtn.Text = "▶️";
-            SpeedControls.IsVisible = false;
+            AutoScrollBtn.Text = "▶️ تلقائي";
+            AutoScrollBtn.BackgroundColor = Color.FromArgb("#1E6B37");
             _ = QuranWebView.EvaluateJavaScriptAsync("stopAutoScroll();");
         }
 
         private void OnSpeedClicked(object sender, EventArgs e)
         {
-            if (sender is Button btn && int.TryParse(btn.CommandParameter?.ToString(), out int speed))
+            if (sender is Button btn && double.TryParse(btn.CommandParameter?.ToString(), System.Globalization.CultureInfo.InvariantCulture, out double speed))
             {
                 _scrollSpeed = speed;
-                foreach (var child in SpeedControls.Children)
+
+                // تحديث ألوان أزرار السرعة
+                SpeedBtn05.BackgroundColor = (speed == 0.5) ? Color.FromArgb("#C5A059") : Color.FromArgb("#E0D2BD");
+                SpeedBtn05.TextColor = (speed == 0.5) ? Colors.White : Color.FromArgb("#333");
+
+                SpeedBtn1.BackgroundColor = (speed == 1.0) ? Color.FromArgb("#C5A059") : Color.FromArgb("#E0D2BD");
+                SpeedBtn1.TextColor = (speed == 1.0) ? Colors.White : Color.FromArgb("#333");
+
+                SpeedBtn15.BackgroundColor = (speed == 1.5) ? Color.FromArgb("#C5A059") : Color.FromArgb("#E0D2BD");
+                SpeedBtn15.TextColor = (speed == 1.5) ? Colors.White : Color.FromArgb("#333");
+
+                SpeedBtn2.BackgroundColor = (speed == 2.0) ? Color.FromArgb("#C5A059") : Color.FromArgb("#E0D2BD");
+                SpeedBtn2.TextColor = (speed == 2.0) ? Colors.White : Color.FromArgb("#333");
+
+                _ = QuranWebView.EvaluateJavaScriptAsync($"setSpeed({_scrollSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture)});");
+            }
+        }
+
+        private void OnDecreaseFontClicked(object sender, EventArgs e)
+        {
+            _ = QuranWebView.EvaluateJavaScriptAsync("changeFontSize(-2);");
+        }
+
+        private void OnIncreaseFontClicked(object sender, EventArgs e)
+        {
+            _ = QuranWebView.EvaluateJavaScriptAsync("changeFontSize(2);");
+        }
+
+        private void OnScrollToTopClicked(object sender, EventArgs e)
+        {
+            _ = QuranWebView.EvaluateJavaScriptAsync("scrollToTop();");
+        }
+
+        // ===================== التبديل والرجوع =====================
+
+        private async void OnSwitchToMushafImageClicked(object? sender, EventArgs e)
+        {
+            StopAutoScroll();
+            await Shell.Current.GoToAsync($"//MushafPage?Page={_startPage}");
+        }
+
+        private async void OnBackClicked(object? sender, EventArgs e)
+        {
+            StopAutoScroll();
+            if (Navigation.NavigationStack.Count > 1)
+            {
+                await Navigation.PopAsync();
+            }
+            else
+            {
+                await Shell.Current.GoToAsync("..");
+            }
+        }
+
+        private void OnWebViewNavigating(object? sender, WebNavigatingEventArgs e)
+        {
+            if (e.Url.StartsWith("mushaf://"))
+            {
+                e.Cancel = true;
+                string action = e.Url.Replace("mushaf://", "");
+
+                if (action == "nextSurah" && _surahNumber < 114)
                 {
-                    if (child is Button b)
-                        b.BackgroundColor = (b.CommandParameter?.ToString() == speed.ToString()) 
-                            ? Color.FromArgb("#88FFFFFF") : Color.FromArgb("#44FFFFFF");
+                    _surahNumber++;
+                    _ = LoadSurahContentAsync();
                 }
-                
-                if (_isAutoScrolling)
+                else if (action == "prevSurah" && _surahNumber > 1)
                 {
-                    _ = QuranWebView.EvaluateJavaScriptAsync($"startAutoScroll({_scrollSpeed});");
+                    _surahNumber--;
+                    _ = LoadSurahContentAsync();
+                }
+                else if (action == "scrolledToEnd")
+                {
+                    StopAutoScroll();
                 }
             }
         }

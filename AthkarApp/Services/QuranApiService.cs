@@ -13,6 +13,7 @@ public interface IQuranApiService
     Task<string> GetTafsirAsync(int ayahNumber);
     Task<string> GetAyahTranslationOrTafsirAsync(int ayahNumber, string editionIdentifier);
     Task SyncFullQuranAsync(Action<double> progressCallback);
+    Task<List<Ayah>> SearchAyahsAsync(string query, int maxResults = 30);
 }
 
 public class QuranApiService : IQuranApiService
@@ -318,6 +319,11 @@ public class QuranApiService : IQuranApiService
         {
             throw new Exception($"خطأ أثناء المزامنة الشاملة: {ex.Message}");
         }
+    }
+
+    public async Task<List<Ayah>> SearchAyahsAsync(string query, int maxResults = 30)
+    {
+        return await _database.SearchAyahsAsync(query, maxResults);
     }
 }
 

@@ -18,40 +18,75 @@
                         x:Name="SurahsCollectionView"
                         ItemsSource="{Binding Surahs}">
             <CollectionView.Header>
-                <Frame BackgroundColor="White" 
-                       Margin="10" 
-                       Padding="15" 
-                       CornerRadius="15" 
-                       HasShadow="True">
-                    <VerticalStackLayout Spacing="10">
-                        <Label Text="المصحف أوفلاين" 
-                               FontSize="18" 
-                               FontAttributes="Bold" 
-                               TextColor="#2C6E2C"/>
-                        <Label Text="يمكنك تحميل نصوص كافة السور لتصفح المصحف بدون إنترنت في أي وقت." 
-                               FontSize="12" 
-                               TextColor="Gray"/>
-                        
-                        <Button x:Name="SyncButton"
-                                Text="مزامنة كافة النصوص (أوفلاين)"
-                                BackgroundColor="#2C6E2C"
-                                TextColor="White"
-                                CornerRadius="10"
-                                Clicked="OnSyncAllClicked"/>
+                <VerticalStackLayout Spacing="0">
+                    <Frame BackgroundColor="White" 
+                           Margin="10" 
+                           Padding="15" 
+                           CornerRadius="15" 
+                           HasShadow="True">
+                        <VerticalStackLayout Spacing="10">
+                            <Label Text="المصحف أوفلاين" 
+                                   FontSize="18" 
+                                   FontAttributes="Bold" 
+                                   TextColor="#2C6E2C"/>
+                            <Label Text="يمكنك تحميل نصوص كافة السور لتصفح المصحف بدون إنترنت في أي وقت." 
+                                   FontSize="12" 
+                                   TextColor="Gray"/>
+                            
+                            <Button x:Name="SyncButton"
+                                    Text="مزامنة كافة النصوص (أوفلاين)"
+                                    BackgroundColor="#2C6E2C"
+                                    TextColor="White"
+                                    CornerRadius="10"
+                                    Clicked="OnSyncAllClicked"/>
 
-                        <Button Text="🎓 المصحف المعلم (رفيق الحفظ)"
-                                BackgroundColor="#D4AF37"
-                                TextColor="#0B1A0B"
-                                FontAttributes="Bold"
-                                CornerRadius="10"
-                                Clicked="OnTeacherClicked"/>
+                            <Button Text="🎓 المصحف المعلم (رفيق الحفظ)"
+                                    BackgroundColor="#D4AF37"
+                                    TextColor="#0B1A0B"
+                                    FontAttributes="Bold"
+                                    CornerRadius="10"
+                                    Clicked="OnTeacherClicked"/>
 
-                        <VerticalStackLayout x:Name="SyncProgressLayout" IsVisible="False">
-                            <ProgressBar x:Name="SyncProgressBar" Progress="0" ProgressColor="#2C6E2C"/>
-                            <Label x:Name="SyncStatusLabel" Text="جاري المزامنة... 0%" FontSize="12" HorizontalOptions="Center"/>
+                            <VerticalStackLayout x:Name="SyncProgressLayout" IsVisible="False">
+                                <ProgressBar x:Name="SyncProgressBar" Progress="0" ProgressColor="#2C6E2C"/>
+                                <Label x:Name="SyncStatusLabel" Text="جاري المزامنة... 0%" FontSize="12" HorizontalOptions="Center"/>
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
-                    </VerticalStackLayout>
-                </Frame>
+                    </Frame>
+
+                    <!-- محدد وضع القراءة المفضل -->
+                    <Frame BackgroundColor="White" 
+                           Margin="10,0,10,10" 
+                           Padding="12,10" 
+                           CornerRadius="14" 
+                           HasShadow="True">
+                        <VerticalStackLayout Spacing="6">
+                            <Label Text="طريقة القراءة المفضلة عند اختيار السورة:" 
+                                   FontSize="13" 
+                                   FontAttributes="Bold" 
+                                   TextColor="#1E6B37"
+                                   HorizontalOptions="Center"/>
+                            <Grid ColumnDefinitions="*,*" ColumnSpacing="8" Margin="0,4,0,0">
+                                <Button x:Name="ModeUthmaniBtn"
+                                        Grid.Column="0"
+                                        Text="📜 قراءة تلقائية (تمرير)"
+                                        HeightRequest="42"
+                                        CornerRadius="10"
+                                        FontSize="12"
+                                        FontAttributes="Bold"
+                                        Clicked="OnSelectUthmaniModeClicked"/>
+                                <Button x:Name="ModeMushafBtn"
+                                        Grid.Column="1"
+                                        Text="📖 مصحف ورقي (صفحات)"
+                                        HeightRequest="42"
+                                        CornerRadius="10"
+                                        FontSize="12"
+                                        FontAttributes="Bold"
+                                        Clicked="OnSelectMushafModeClicked"/>
+                            </Grid>
+                        </VerticalStackLayout>
+                    </Frame>
+                </VerticalStackLayout>
             </CollectionView.Header>
 
             <CollectionView.ItemTemplate>
@@ -96,18 +131,45 @@
                                    IsVisible="{Binding IsDownloaded}"/>
                         </VerticalStackLayout>
 
-                        <VerticalStackLayout Grid.Column="2"
-                                             HorizontalOptions="End"
-                                             VerticalOptions="Center">
-                            <Label Text="{Binding RevelationTypeArabic}"
-                                   FontSize="14"
-                                   TextColor="#999999"
-                                   HorizontalOptions="End"/>
-                            <Label Text="{Binding NumberOfAyahs, StringFormat='{0} آيات'}"
-                                   FontSize="12"
-                                   TextColor="#666666"
-                                   HorizontalOptions="End"/>
-                        </VerticalStackLayout>
+                        <HorizontalStackLayout Grid.Column="2"
+                                               Spacing="6"
+                                               VerticalOptions="Center"
+                                               HorizontalOptions="End">
+                            <VerticalStackLayout VerticalOptions="Center" Margin="0,0,4,0">
+                                <Label Text="{Binding RevelationTypeArabic}"
+                                       FontSize="13"
+                                       TextColor="#999999"
+                                       HorizontalOptions="End"/>
+                                <Label Text="{Binding NumberOfAyahs, StringFormat='{0} آيات'}"
+                                       FontSize="11"
+                                       TextColor="#666666"
+                                       HorizontalOptions="End"/>
+                            </VerticalStackLayout>
+
+                            <!-- زر مباشر للقراءة التلقائية -->
+                            <Button Text="📜"
+                                    WidthRequest="36"
+                                    HeightRequest="36"
+                                    CornerRadius="18"
+                                    Padding="0"
+                                    FontSize="14"
+                                    BackgroundColor="#EFECE5"
+                                    Clicked="OnOpenUthmaniDirectClicked"
+                                    CommandParameter="{Binding .}"
+                                    ToolTipProperties.Text="قراءة تلقائية بتمرير سلس" />
+
+                            <!-- زر مباشر للمصحف الورقي المصور -->
+                            <Button Text="📖"
+                                    WidthRequest="36"
+                                    HeightRequest="36"
+                                    CornerRadius="18"
+                                    Padding="0"
+                                    FontSize="14"
+                                    BackgroundColor="#EFECE5"
+                                    Clicked="OnOpenMushafDirectClicked"
+                                    CommandParameter="{Binding .}"
+                                    ToolTipProperties.Text="المصحف الورقي (صفحات)" />
+                        </HorizontalStackLayout>
                     </Grid>
                 </DataTemplate>
             </CollectionView.ItemTemplate>

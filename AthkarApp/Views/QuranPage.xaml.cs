@@ -44,6 +44,7 @@ public partial class QuranPage : ContentPage
     {
         base.OnAppearing();
         LoadSurahs();
+        UpdateModeButtons();
 
         // تحديث حالة زر المزامنة الشاملة بناءً على حالة التخزين المحلي
         bool isAllTextSynced = Preferences.Default.Get("Quran_TextSynced", false);
@@ -57,6 +58,37 @@ public partial class QuranPage : ContentPage
             SyncButton.Text = "مزامنة كافة النصوص (أوفلاين)";
             SyncButton.IsEnabled = true;
         }
+    }
+
+    private void UpdateModeButtons()
+    {
+        string mode = Preferences.Default.Get("Quran_PreferredReaderMode", "uthmani");
+        if (mode == "mushaf")
+        {
+            ModeMushafBtn.BackgroundColor = Color.FromArgb("#1E6B37");
+            ModeMushafBtn.TextColor = Colors.White;
+            ModeUthmaniBtn.BackgroundColor = Color.FromArgb("#EFECE5");
+            ModeUthmaniBtn.TextColor = Color.FromArgb("#333");
+        }
+        else
+        {
+            ModeUthmaniBtn.BackgroundColor = Color.FromArgb("#1E6B37");
+            ModeUthmaniBtn.TextColor = Colors.White;
+            ModeMushafBtn.BackgroundColor = Color.FromArgb("#EFECE5");
+            ModeMushafBtn.TextColor = Color.FromArgb("#333");
+        }
+    }
+
+    private void OnSelectUthmaniModeClicked(object? sender, EventArgs e)
+    {
+        Preferences.Default.Set("Quran_PreferredReaderMode", "uthmani");
+        UpdateModeButtons();
+    }
+
+    private void OnSelectMushafModeClicked(object? sender, EventArgs e)
+    {
+        Preferences.Default.Set("Quran_PreferredReaderMode", "mushaf");
+        UpdateModeButtons();
     }
 
     private async void LoadSurahs()
@@ -114,16 +146,47 @@ public partial class QuranPage : ContentPage
 
     private async void OnSurahTapped(object sender, EventArgs e)
     {
-        if (sender is BindableObject bo && bo.BindingContext is Surah selectedSurah)
+        Surah? selectedSurah = (sender as BindableObject)?.BindingContext as Surah;
+        if (selectedSurah != null)
         {
-            var uthmaniPage = new QuranUthmaniPage(_quranApiService) { SurahNumber = selectedSurah.Number };
-            await Navigation.PushAsync(uthmaniPage);
+            string mode = Preferences.Default.Get("Quran_PreferredReaderMode", "uthmani");
+            if (mode == "mushaf")
+            {
+                await OpenMushafPageForSurah(selectedSurah.Number);
+            }
+            else
+            {
+                await OpenUthmaniPageForSurah(selectedSurah.Number);
+            }
         }
-        else if (sender is VisualElement ve && ve.BindingContext is Surah s) // للهواتف التي تستخدم التاب جشر
+    }
+
+    private async void OnOpenUthmaniDirectClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button btn && btn.CommandParameter is Surah surah)
         {
-            var uthmaniPage = new QuranUthmaniPage(_quranApiService) { SurahNumber = s.Number };
-            await Navigation.PushAsync(uthmaniPage);
+            await OpenUthmaniPageForSurah(surah.Number);
         }
+    }
+
+    private async void OnOpenMushafDirectClicked(object? sender, EventArgs e)
+    {
+        if (sender is Button btn && btn.CommandParameter is Surah surah)
+        {
+            await OpenMushafPageForSurah(surah.Number);
+        }
+    }
+
+    private async Task OpenUthmaniPageForSurah(int surahNumber)
+    {
+        await Navigation.PushAsync(new QuranUthmaniPage(_quranApiService) { SurahNumber = surahNumber });
+    }
+
+    private async Task OpenMushafPageForSurah(int surahNumber)
+    {
+        var match = MushafPageImageService.AllSurahs.FirstOrDefault(s => s.SurahNumber == surahNumber);
+        int page = match.StartPage > 0 ? match.StartPage : 1;
+        await Shell.Current.GoToAsync($"//MushafPage?Page={page}");
     }
 
     private async void OnSyncAllClicked(object sender, EventArgs e)

@@ -37,6 +37,10 @@ namespace AthkarApp.Services
                 EndTime = startTime.AddMinutes(durationMinutes),
                 IsActive = true,
                 HasStarted = hasStarted,
+                CurrentPageNumber = 1,
+                CurrentSurahName = "الفاتحة",
+                IsChatEnabled = true,
+                MaxRecitationMinutes = 5,
                 Participants = new Dictionary<string, MaqraaParticipant>()
             };
 
@@ -46,7 +50,7 @@ namespace AthkarApp.Services
                 ParticipantId = "Sheikh-" + Guid.NewGuid().ToString().Substring(0, 8),
                 Name = sheikhName,
                 IsSheikh = true,
-                IsMuted = false, // Sheikh is unmuted by default
+                IsMuted = false,
                 IsSpeaking = true,
                 JoinedAt = DateTime.UtcNow
             };
@@ -86,7 +90,6 @@ namespace AthkarApp.Services
 
                 if (session.IsActive)
                 {
-                    // Calculate current students
                     int studentsCount = session.Participants?.Values.Count(p => !p.IsSheikh) ?? 0;
                     session.CurrentStudentsCount = studentsCount;
                     activeSessions.Add(session);
@@ -111,11 +114,18 @@ namespace AthkarApp.Services
 
             if (!session.HasStarted) return null; // Room not started yet
 
+<<<<<<< HEAD
             // التحقق من وجود الطالب مسبقاً (إما بنفس الآي دي أو نفس الاسم) ليرجع بنفس إعداداته (مثل حالة المايك ورفع اليد)
             var existingStudent = session.Participants?.Values.FirstOrDefault(p => !p.IsSheikh && (p.ParticipantId == deviceId || p.Name == studentName));
             if (existingStudent != null)
             {
                 existingStudent.Name = studentName; // تحديث الاسم في حال تم تغييره
+=======
+            var existingStudent = session.Participants?.Values.FirstOrDefault(p => !p.IsSheikh && (p.ParticipantId == deviceId || p.Name == studentName));
+            if (existingStudent != null)
+            {
+                existingStudent.Name = studentName;
+>>>>>>> 5df269d ( my add and modifiy)
                 await _firebaseClient
                     .Child("MaqraaSessions")
                     .Child(sessionId)
@@ -126,14 +136,14 @@ namespace AthkarApp.Services
             }
 
             int studentsCount = session.Participants?.Values.Count(p => !p.IsSheikh) ?? 0;
-            if (studentsCount >= session.MaxStudents) return null; // Room full
+            if (studentsCount >= session.MaxStudents) return null;
 
             var participant = new MaqraaParticipant
             {
                 ParticipantId = deviceId,
                 Name = studentName,
                 IsSheikh = false,
-                IsMuted = true, // الطالب يدخل صوته مكتوم
+                IsMuted = true,
                 IsSpeaking = false,
                 JoinedAt = DateTime.UtcNow
             };
@@ -154,9 +164,8 @@ namespace AthkarApp.Services
             var session = await GetSessionAsync(sessionId);
             if (session == null || !session.IsActive) return null;
 
-            // Check if sheikh already in room
             var existingSheikh = session.Participants?.Values.FirstOrDefault(p => p.IsSheikh);
-            if (existingSheikh != null) return existingSheikh; // Reuse existing participant
+            if (existingSheikh != null) return existingSheikh;
 
             var sheikhParticipant = new MaqraaParticipant
             {
@@ -202,9 +211,7 @@ namespace AthkarApp.Services
             if (participant != null)
             {
                 participant.IsMuted = isMuted;
-                participant.IsSpeaking = !isMuted; // If unmuted, he is speaking
-                
-                // If unmuted, usually the hand should be lowered
+                participant.IsSpeaking = !isMuted;
                 if (!isMuted) participant.IsHandRaised = false;
 
                 await _firebaseClient
@@ -213,10 +220,20 @@ namespace AthkarApp.Services
                     .Child("Participants")
                     .Child(participantId)
                     .PutAsync(participant);
+
+                // إذا فتح الشيخ المايك للطالب، نبدأ توقيت تلاوة الطالب
+                if (!isMuted && !participant.IsSheikh)
+                {
+                    await _firebaseClient
+                        .Child("MaqraaSessions")
+                        .Child(sessionId)
+                        .Child("CurrentSpeakerStartTime")
+                        .PutAsync(DateTime.UtcNow);
+                }
             }
         }
 
-        // رفع أو خفض يد الطالب
+        // رفع أو خفض يد الطالب مع حفظ الوقت لترتيب الدور
         public async Task ToggleHandRaisedAsync(string sessionId, string participantId, bool isRaised)
         {
             var participant = await _firebaseClient
@@ -229,6 +246,7 @@ namespace AthkarApp.Services
             if (participant != null)
             {
                 participant.IsHandRaised = isRaised;
+                participant.HandRaisedAt = isRaised ? DateTime.UtcNow : null;
 
                 await _firebaseClient
                     .Child("MaqraaSessions")
@@ -236,6 +254,107 @@ namespace AthkarApp.Services
                     .Child("Participants")
                     .Child(participantId)
                     .PutAsync(participant);
+            }
+        }
+
+        // تحديث صفحة وسورة المصحف المتزامن
+        public async Task UpdateMushafStateAsync(string sessionId, int pageNumber, string surahName, string tajweedNotice = "")
+        {
+            await _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("CurrentPageNumber")
+                .PutAsync(pageNumber);
+
+            await _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("CurrentSurahName")
+                .PutAsync(surahName);
+
+            if (!string.IsNullOrEmpty(tajweedNotice))
+            {
+                await _firebaseClient
+                    .Child("MaqraaSessions")
+                    .Child(sessionId)
+                    .Child("TajweedNotice")
+                    .PutAsync(tajweedNotice);
+            }
+        }
+
+        // إرسال تنبيه تجويدي مباشر من الشيخ
+        public async Task SetTajweedNoticeAsync(string sessionId, string notice)
+        {
+            await _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("TajweedNotice")
+                .PutAsync(notice);
+        }
+
+        // إرسال رسالة في شات الغرفة
+        public async Task SendChatMessageAsync(string sessionId, MaqraaChatMessage message)
+        {
+            await _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("Messages")
+                .Child(message.MessageId)
+                .PutAsync(message);
+        }
+
+        // الاستماع لرسائل الشات الحية
+        public IDisposable ListenToChatUpdates(string sessionId, Action<MaqraaChatMessage> onMessageReceived)
+        {
+            return _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("Messages")
+                .AsObservable<MaqraaChatMessage>()
+                .Subscribe(d =>
+                {
+                    if (d.Object != null && d.EventType == Firebase.Database.Streaming.FirebaseEventType.InsertOrUpdate)
+                    {
+                        onMessageReceived(d.Object);
+                    }
+                });
+        }
+
+        // قفل أو فتح شات الغرفة من قبل الشيخ
+        public async Task ToggleChatEnabledAsync(string sessionId, bool isEnabled)
+        {
+            await _firebaseClient
+                .Child("MaqraaSessions")
+                .Child(sessionId)
+                .Child("IsChatEnabled")
+                .PutAsync(isEnabled);
+        }
+
+        // حفظ تقييم التلاوة للطالب
+        public async Task SaveEvaluationAsync(MaqraaEvaluation eval)
+        {
+            await _firebaseClient
+                .Child("MaqraaEvaluations")
+                .Child(eval.StudentId)
+                .Child(eval.EvaluationId)
+                .PutAsync(eval);
+        }
+
+        // جلب تقييمات الطالب الشخصية
+        public async Task<List<MaqraaEvaluation>> GetStudentEvaluationsAsync(string studentId)
+        {
+            try
+            {
+                var result = await _firebaseClient
+                    .Child("MaqraaEvaluations")
+                    .Child(studentId)
+                    .OnceAsync<MaqraaEvaluation>();
+
+                return result.Select(r => r.Object).OrderByDescending(e => e.EvaluatedAt).ToList();
+            }
+            catch
+            {
+                return new List<MaqraaEvaluation>();
             }
         }
 
@@ -260,7 +379,6 @@ namespace AthkarApp.Services
             if (session != null && !session.HasStarted)
             {
                 session.HasStarted = true;
-                // Update EndTime based on actual start time and original duration
                 var duration = session.EndTime - session.StartTime;
                 session.StartTime = DateTime.UtcNow;
                 session.EndTime = DateTime.UtcNow.Add(duration);
@@ -269,7 +387,7 @@ namespace AthkarApp.Services
                     .Child("MaqraaSessions")
                     .Child(sessionId)
                     .PutAsync(session);
-                    
+
                 return session.Participants?.Values.FirstOrDefault(p => p.IsSheikh);
             }
             return session?.Participants?.Values.FirstOrDefault(p => p.IsSheikh);
@@ -290,7 +408,7 @@ namespace AthkarApp.Services
                     }
                 });
         }
-        
+
         // الاستماع لتحديثات الأعضاء بشكل منفصل
         public IDisposable ListenToParticipantsUpdates(string sessionId, Action<MaqraaParticipant, Firebase.Database.Streaming.FirebaseEventType> onParticipantUpdated)
         {
@@ -317,13 +435,12 @@ namespace AthkarApp.Services
                     .Child("AdminSettings")
                     .Child("SheikhPasscode")
                     .OnceSingleAsync<string>();
-                    
-                // Default passcode if not set in Firebase yet
+
                 return string.IsNullOrEmpty(passcode) ? "12345" : passcode;
             }
             catch
             {
-                return "12345"; // Fallback default
+                return "12345";
             }
         }
     }

@@ -5,393 +5,444 @@
              x:Class="AthkarApp.Views.MushafPage"
              x:Name="PageRoot"
              Title="المصحف الشريف"
-             BackgroundColor="{DynamicResource ReaderPageBg}"
-             FlowDirection="RightToLeft">
+             BackgroundColor="#FAF6EE"
+             FlowDirection="RightToLeft"
+             Shell.NavBarIsVisible="False"
+             NavigationPage.HasNavigationBar="False">
 
     <ContentPage.Resources>
         <ResourceDictionary>
-            <Color x:Key="ReaderPageBg">#F9F6F0</Color>
-            <Color x:Key="ReaderAyahBg">White</Color>
-            <Color x:Key="ReaderAyahBorder">#E0DDD5</Color>
-            <Color x:Key="ReaderAyahText">#1A3A1A</Color>
-            <Color x:Key="ReaderBismillahText">#2C6E2C</Color>
-            <Color x:Key="ReaderHeaderBg">#2C6E2C</Color>
-            <Color x:Key="ReaderFooterBg">#EDE8DC</Color>
-            <Color x:Key="ReaderModeBarBg">#EDE8DC</Color>
+            <!-- ألوان المظهر النهاري الافتراضي (ورق المصحف الأصيل) -->
+            <Color x:Key="MushafPageBg">#FAF6EE</Color>
+            <Color x:Key="MushafPagePaper">#FFFDF8</Color>
+            <SolidColorBrush x:Key="MushafPagePaperBrush" Color="#FFFDF8" />
+            <SolidColorBrush x:Key="MushafFrameBorderBrush" Color="#C5A059" />
+            <SolidColorBrush x:Key="MushafFrameInnerBorderBrush" Color="#D4B06A" />
+            <Color x:Key="MushafHeaderBg">#1E6B37</Color>
+            <Color x:Key="MushafFrameBorder">#C5A059</Color>
+            <Color x:Key="MushafFrameInnerBorder">#D4B06A</Color>
+            <Color x:Key="MushafToolbarBg">#D4A359</Color>
+            <Color x:Key="MushafBadgeBg">#1E6B37</Color>
+            <Color x:Key="MushafSheetBg">#FFFFFF</Color>
+            <Color x:Key="MushafTextPrimary">#1A1A1A</Color>
+            <Color x:Key="MushafTextSecondary">#666666</Color>
+            <Color x:Key="MushafCardBg">#F8F5EE</Color>
         </ResourceDictionary>
     </ContentPage.Resources>
 
-    <Grid RowDefinitions="Auto,Auto,*,Auto">
+    <Grid x:Name="RootGrid" BackgroundColor="#FAF6EE">
+        <!-- ==================== 1. حاوية صفحة المصحف والإطار الذهبي ==================== -->
+        <Border x:Name="OuterPageBorder"
+                Stroke="#C5A059"
+                StrokeThickness="3"
+                Background="#FFFDF8"
+                Margin="6,4,6,6"
+                Padding="3"
+                HorizontalOptions="Fill"
+                VerticalOptions="Fill">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="16" />
+            </Border.StrokeShape>
 
-        <!-- ===== رأس الصفحة ===== -->
-        <Frame x:Name="HeaderUI"
-               Grid.Row="0"
-               BackgroundColor="{DynamicResource ReaderHeaderBg}"
-               CornerRadius="0"
-               Padding="12,10"
-               HasShadow="True">
-            <Grid ColumnDefinitions="Auto,*,Auto">
-                <HorizontalStackLayout Grid.Column="0" Spacing="10" VerticalOptions="Center">
-                   
-                    <Label x:Name="CurrentSurahLabel"
-                           Text="..."
-                           TextColor="White"
-                           FontSize="16"
-                           FontAttributes="Bold"
-                           VerticalOptions="Center"/>
-                </HorizontalStackLayout>
+            <!-- الإطار الداخلي المزدوج (Double Border) -->
+            <Border x:Name="InnerPageBorder"
+                    Stroke="#D4B06A"
+                    StrokeThickness="1.5"
+                    Background="#FFFDF8"
+                    Padding="4"
+                    HorizontalOptions="Fill"
+                    VerticalOptions="Fill">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="12" />
+                </Border.StrokeShape>
 
-                <Label x:Name="JuzLabel"
-                       Grid.Column="1"
-                       Text=""
-                       TextColor="#CCFFCC"
-                       FontSize="12"
-                       HorizontalOptions="Center"
-                       VerticalOptions="Center"/>
+                <Grid x:Name="PageImageContainer"
+                      BackgroundColor="#FFFDF8">
+                    <Grid.GestureRecognizers>
+                        <PinchGestureRecognizer PinchUpdated="OnPagePinchUpdated" />
+                        <PanGestureRecognizer PanUpdated="OnPagePanUpdated" />
+                        <TapGestureRecognizer NumberOfTapsRequired="2" Tapped="OnPageDoubleTapped" />
+                    </Grid.GestureRecognizers>
+                    <!-- صورة صفحة المصحف عالية الدقة بالرسم العثماني -->
+                    <Image x:Name="PageImageView"
+                           Aspect="AspectFit"
+                           HorizontalOptions="Fill"
+                           VerticalOptions="Fill" />
 
-                <HorizontalStackLayout Grid.Column="2"
-                                       Spacing="8"
-                                       VerticalOptions="Center">
-                    
-                    <HorizontalStackLayout Spacing="2" VerticalOptions="Center">
-                        <Button Text="A+" Clicked="OnIncreaseFontSize" BackgroundColor="Transparent" TextColor="White" FontSize="14" Padding="0" WidthRequest="30"/>
-                        <Button Text="A-" Clicked="OnDecreaseFontSize" BackgroundColor="Transparent" TextColor="White" FontSize="12" Padding="0" WidthRequest="30"/>
-                    </HorizontalStackLayout>
+                    <!-- مؤشر تحميل الصفحة أول مرة -->
+                    <ActivityIndicator x:Name="PageLoader"
+                                       IsRunning="False"
+                                       IsVisible="False"
+                                       Color="#1E6B37"
+                                       Scale="1.4"
+                                       HorizontalOptions="Center"
+                                       VerticalOptions="Center" />
 
-                    <Label x:Name="ThemeIconLabel" 
-                           Text="🎨" 
-                           FontSize="18" 
-                           VerticalOptions="Center" 
-                           ToolTipProperties.Text="تغيير المظهر">
-                        <Label.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnThemeIconTapped" />
-                        </Label.GestureRecognizers>
-                    </Label>
+                    <!-- شاشة في حال عدم الاتصال وعدم توفر الصفحة مسبقاً -->
+                    <VerticalStackLayout x:Name="OfflineView"
+                                         IsVisible="False"
+                                         Spacing="12"
+                                         HorizontalOptions="Center"
+                                         VerticalOptions="Center"
+                                         Padding="24">
+                        <Label Text="⚠️" FontSize="42" HorizontalOptions="Center" />
+                        <Label Text="هذه الصفحة غير متوفرة أوفلاين"
+                               FontAttributes="Bold"
+                               FontSize="16"
+                               TextColor="{DynamicResource MushafTextPrimary}"
+                               HorizontalOptions="Center" />
+                        <Label Text="يرجى الاتصال بالإنترنت لتحميلها لمرة واحدة، وستبقى متاحة بعدها للأبد."
+                               FontSize="13"
+                               TextColor="{DynamicResource MushafTextSecondary}"
+                               HorizontalOptions="Center"
+                               HorizontalTextAlignment="Center" />
+                        <Button Text="🔄 إعادة المحاولة"
+                                BackgroundColor="#1E6B37"
+                                TextColor="White"
+                                CornerRadius="10"
+                                HeightRequest="44"
+                                Margin="0,8,0,0"
+                                Clicked="OnRetryDownloadClicked" />
+                    </VerticalStackLayout>
+                </Grid>
+            </Border>
+        </Border>
 
-                    <Label x:Name="ReciterIconLabel" 
-                           Text="🎙️" 
-                           FontSize="18" 
-                           VerticalOptions="Center" 
-                           ToolTipProperties.Text="اختيار القارئ">
-                        <Label.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnReciterIconTapped" />
-                        </Label.GestureRecognizers>
-                    </Label>
+        <!-- ==================== 2. مناطق اللمس والإيماءات للتنقل ==================== -->
+        <!-- السحب اليمين واليسار -->
+        <Grid ColumnDefinitions="3*,4*,3*"
+              InputTransparent="False">
+            <Grid.GestureRecognizers>
+                <SwipeGestureRecognizer Direction="Left" Swiped="OnSwipeLeft" />
+                <SwipeGestureRecognizer Direction="Right" Swiped="OnSwipeRight" />
+            </Grid.GestureRecognizers>
 
-                    <Label x:Name="BookmarkIconLabel" 
-                           Text="🔖" 
-                           FontSize="20" 
-                           VerticalOptions="Center" 
-                           Opacity="0.5"
-                           ToolTipProperties.Text="تحديد كعلامة مرجعية">
-                        <Label.GestureRecognizers>
-                            <TapGestureRecognizer Tapped="OnBookmarkTapped" />
-                        </Label.GestureRecognizers>
-                    </Label>
-
-                    <HorizontalStackLayout Spacing="2" VerticalOptions="Center">
-                        <Entry x:Name="PageEntry"
-                           Text="1"
-                           TextColor="White"
-                           Keyboard="Numeric"
-                           WidthRequest="40"
-                           HeightRequest="30"
-                           HorizontalTextAlignment="Center"
-                           FontSize="13"
-                          
-                           Completed="OnPageEntryCompleted"/>
-                    <Label Text="/ 604"
-                           TextColor="#CCFFCC"
-                           FontSize="11"
-                           VerticalOptions="Center"/>
-                    </HorizontalStackLayout>
-                </HorizontalStackLayout>
+            <!-- المنطقة اليسرى: الصفحة التالية (في المصحف العربي تقليب لليسار = التالي) -->
+            <Grid Grid.Column="0"
+                  BackgroundColor="Transparent">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnLeftPageTapped" />
+                </Grid.GestureRecognizers>
             </Grid>
-        </Frame>
 
-        <!-- ===== شريط أزرار الأوضاع ===== -->
-        <Grid x:Name="ModeBarUI"
-              Grid.Row="1"
-              ColumnDefinitions="*,*"
-              BackgroundColor="{DynamicResource ReaderModeBarBg}"
-              Padding="8,5">
-            <Button Grid.Column="0"
-                    x:Name="ScrollModeBtnCtrl"
-                    Text="📜 وضع التمرير"
-                    FontSize="12"
-                    BackgroundColor="#2C6E2C"
-                    TextColor="White"
-                    CornerRadius="8"
-                    Clicked="OnScrollModeClicked"
-                    Margin="2"/>
-            <Button Grid.Column="1"
-                    x:Name="SwipeModeBtnCtrl"
-                    Text="📖 وضع التقليب"
-                    FontSize="12"
-                    BackgroundColor="#A5A58D"
-                    TextColor="White"
-                    CornerRadius="8"
-                    Clicked="OnSwipeModeClicked"
-                    Margin="2"/>
+            <!-- المنطقة الوسطى: إظهار / إخفاء الأشرطة (ملء الشاشة) -->
+            <Grid Grid.Column="1"
+                  BackgroundColor="Transparent">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnCenterScreenTapped" />
+                </Grid.GestureRecognizers>
+            </Grid>
+
+            <!-- المنطقة اليمنى: الصفحة السابقة (تقليب لليمين = السابق) -->
+            <Grid Grid.Column="2"
+                  BackgroundColor="Transparent">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnRightPageTapped" />
+                </Grid.GestureRecognizers>
+            </Grid>
         </Grid>
 
-        <!-- ===== وضع التمرير (الآن يدعم التحرك السلس بكسل بكسل) ===== -->
-        <ScrollView x:Name="AyahsScrollView"
-                    Grid.Row="2"
-                    IsVisible="True">
-            <StackLayout x:Name="AyahsLayout" 
-                                 BindableLayout.ItemsSource="{Binding .}"
-                                 Padding="0,8">
-                <Label x:Name="BismillahLabel"
-                       Text="بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-                       FontSize="22"
-                       TextColor="{DynamicResource ReaderBismillahText}"
-                       HorizontalOptions="Center"
-                       HorizontalTextAlignment="Center"
-                       Margin="0,10,0,14"
-                       IsVisible="False"/>
-
-                <BindableLayout.ItemTemplate>
-                        <DataTemplate x:DataType="models:Ayah">
-                            <Frame Padding="10,8"
-                                   Margin="14,3"
-                                   CornerRadius="10"
-                                   HasShadow="False"
-                                   BorderColor="{DynamicResource ReaderAyahBorder}"
-                                   BackgroundColor="{DynamicResource ReaderAyahBg}">
-                                <Frame.GestureRecognizers>
-                                    <TapGestureRecognizer Tapped="OnAyahTapped" CommandParameter="{Binding .}" />
-                                </Frame.GestureRecognizers>
-                                <Label HorizontalTextAlignment="Center"
-                                       HorizontalOptions="Center"
-                                       TextColor="{DynamicResource ReaderAyahText}"
-                                       FontSize="22"
-                                       LineBreakMode="WordWrap">
-                                    <Label.FormattedText>
-                                        <FormattedString>
-                                            <Span Text="{Binding Text}" FontSize="{DynamicResource MushafFontSize}" FontFamily="UthmanicHafs"/>
-                                            <Span Text=" "/>
-                                            <Span Text="{Binding NumberInSurah, StringFormat='﴿{0}﴾'}"
-                                                  TextColor="#2C6E2C"
-                                                  FontSize="16" FontFamily="UthmanicHafs"/>
-                                        </FormattedString>
-                                    </Label.FormattedText>
-                                </Label>
-                            </Frame>
-                        </DataTemplate>
-                    </BindableLayout.ItemTemplate>
-                </StackLayout>
-        </ScrollView>
-
-        <!-- ===== وضع التقليب (CarouselView) ===== -->
-        <CarouselView x:Name="SwipeModeView"
-                      Grid.Row="2"
-                      IsVisible="False"
-                      Loop="False"
-                      IsBounceEnabled="False"
-                      PositionChanged="OnCarouselPositionChanged">
-            <CarouselView.ItemsLayout>
-                <LinearItemsLayout Orientation="Horizontal" SnapPointsType="MandatorySingle" SnapPointsAlignment="Center" />
-            </CarouselView.ItemsLayout>
-            <CarouselView.ItemTemplate>
-                <DataTemplate x:DataType="models:PageData">
-                    <ScrollView>
-                        <VerticalStackLayout Padding="12,8" Spacing="2">
-                            <Label Text="بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ"
-                                   IsVisible="{Binding HasBismillah}"
-                                   FontSize="20"
-                                   TextColor="{DynamicResource ReaderBismillahText}"
-                                   HorizontalOptions="Center"
-                                   HorizontalTextAlignment="Center"
-                                   Margin="0,8,0,10"/>
-
-                            <CollectionView ItemsSource="{Binding Ayahs}"
-                                            SelectionMode="None">
-                                <CollectionView.EmptyView>
-                                    <VerticalStackLayout Spacing="10" Padding="40" HorizontalOptions="Center" VerticalOptions="Center">
-                                        <Label Text="⚠️" FontSize="40" HorizontalOptions="Center"/>
-                                        <Label Text="لم يتم العثور على آيات لهذه الصفحة." TextColor="#666666" HorizontalOptions="Center"/>
-                                        <Label Text="يرجى التأكد من تحميل المصحف من صفحة القرآن الكريم." FontSize="12" TextColor="#888888" HorizontalOptions="Center" HorizontalTextAlignment="Center"/>
-                                    </VerticalStackLayout>
-                                </CollectionView.EmptyView>
-                                <CollectionView.ItemTemplate>
-                                    <DataTemplate x:DataType="models:Ayah">
-                                        <Frame Padding="10,8"
-                                               Margin="2,3"
-                                               CornerRadius="10"
-                                               HasShadow="False"
-                                               BorderColor="{DynamicResource ReaderAyahBorder}"
-                                               BackgroundColor="{DynamicResource ReaderAyahBg}">
-                                            <Frame.GestureRecognizers>
-                                                <TapGestureRecognizer Tapped="OnAyahTapped" CommandParameter="{Binding .}" />
-                                            </Frame.GestureRecognizers>
-                                            <Label HorizontalTextAlignment="Center"
-                                                   HorizontalOptions="Center"
-                                                   TextColor="{DynamicResource ReaderAyahText}"
-                                                   FontSize="22"
-                                                   LineBreakMode="WordWrap">
-                                                <Label.FormattedText>
-                                                    <FormattedString>
-                                                        <Span Text="{Binding Text}" FontSize="{DynamicResource MushafFontSize}" FontFamily="UthmanicHafs"/>
-                                                        <Span Text=" "/>
-                                                        <Span Text="{Binding NumberInSurah, StringFormat='﴿{0}﴾'}"
-                                                              TextColor="#2C6E2C"
-                                                              FontSize="16" FontFamily="UthmanicHafs"/>
-                                                    </FormattedString>
-                                                </Label.FormattedText>
-                                            </Label>
-                                        </Frame>
-                                    </DataTemplate>
-                                </CollectionView.ItemTemplate>
-                            </CollectionView>
-                        </VerticalStackLayout>
-                    </ScrollView>
-                </DataTemplate>
-            </CarouselView.ItemTemplate>
-        </CarouselView>
-
-        <!-- مؤشر التحميل -->
-        <ActivityIndicator x:Name="MainLoader"
-                           Grid.Row="2"
-                           IsRunning="False"
-                           IsVisible="False"
-                           Color="#2C6E2C"
-                           VerticalOptions="Center"
-                           HorizontalOptions="Center"
-                           Scale="1.5"/>
-
-        <!-- زر عائم للتحرك التلقائي -->
-        <Frame x:Name="AutoScrollPanel"
-               Grid.Row="2"
-               BackgroundColor="#AA2C6E2C"
-               CornerRadius="25"
-               Padding="5,0"
-               Margin="15"
-               HeightRequest="50"
-               HorizontalOptions="End"
-               VerticalOptions="End"
-               HasShadow="False">
-            <HorizontalStackLayout Spacing="5" VerticalOptions="Center">
-                <Button x:Name="AutoScrollBtn"
-                        Text="▶️"
-                        FontSize="18"
-                        BackgroundColor="Transparent"
-                        TextColor="White"
-                        Clicked="OnAutoScrollClicked"
-                        WidthRequest="44"
-                        Padding="0"/>
+        <!-- ==================== 3. الشريط العلوي الأخضر (Header Bar) ==================== -->
+        <Border x:Name="HeaderUI"
+                VerticalOptions="Start"
+                BackgroundColor="{DynamicResource MushafHeaderBg}"
+                StrokeThickness="0"
+                Padding="12,10"
+                Shadow="{OnPlatform Default={Shadow Brush=Black, Opacity=0.25, Radius=8, Offset='0,3'}}">
+            <Grid ColumnDefinitions="Auto,*,Auto">
                 
-                <HorizontalStackLayout x:Name="SpeedControls" IsVisible="False" Spacing="2" VerticalOptions="Center">
-                    <Button Text="1x" Scale="0.8" BackgroundColor="#44FFFFFF" Clicked="OnSpeedClicked" CommandParameter="1" Padding="5"/>
-                    <Button Text="2x" Scale="0.8" BackgroundColor="#44FFFFFF" Clicked="OnSpeedClicked" CommandParameter="2" Padding="5"/>
-                    <Button Text="3x" Scale="0.8" BackgroundColor="#44FFFFFF" Clicked="OnSpeedClicked" CommandParameter="3" Padding="5"/>
+                <!-- زر العلامة المرجعية (أقصى اليمين في RTL) -->
+                <Border Grid.Column="0"
+                        BackgroundColor="Transparent"
+                        StrokeThickness="0"
+                        Padding="6,4"
+                        VerticalOptions="Center">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnBookmarkTapped" />
+                    </Border.GestureRecognizers>
+                    <Label x:Name="BookmarkHeaderIcon"
+                           Text="🔖"
+                           FontSize="20"
+                           TextColor="White"
+                           Opacity="0.5"
+                           VerticalOptions="Center" />
+                </Border>
+
+                <!-- عنوان السورة والجزء في المنتصف -->
+                <VerticalStackLayout Grid.Column="1"
+                                     HorizontalOptions="Center"
+                                     VerticalOptions="Center"
+                                     Spacing="1">
+                    <Label x:Name="CurrentSurahLabel"
+                           Text="سورة الفاتحة"
+                           TextColor="White"
+                           FontSize="17"
+                           FontAttributes="Bold"
+                           HorizontalOptions="Center" />
+                    <Label x:Name="JuzLabel"
+                           Text="الجزء الأول"
+                           TextColor="#D4EDDA"
+                           FontSize="11"
+                           HorizontalOptions="Center" />
+                </VerticalStackLayout>
+
+                <!-- أزرار البحث، الرئيسية، والقائمة الجانبية (AppShell) -->
+                <HorizontalStackLayout Grid.Column="2"
+                                       Spacing="14"
+                                       VerticalOptions="Center">
+                    <Label Text="🔍"
+                           FontSize="18"
+                           TextColor="White"
+                           VerticalOptions="Center"
+                           ToolTipProperties.Text="البحث والانتقال">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnSearchTapped" />
+                        </Label.GestureRecognizers>
+                    </Label>
+
+                    <Label Text="🏠"
+                           FontSize="20"
+                           TextColor="White"
+                           VerticalOptions="Center"
+                           ToolTipProperties.Text="الصفحة الرئيسية">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnHomeTapped" />
+                        </Label.GestureRecognizers>
+                    </Label>
+
+                    <Label Text="☰"
+                           FontSize="22"
+                           TextColor="White"
+                           FontAttributes="Bold"
+                           VerticalOptions="Center"
+                           ToolTipProperties.Text="القائمة الرئيسية">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnFlyoutMenuTapped" />
+                        </Label.GestureRecognizers>
+                    </Label>
                 </HorizontalStackLayout>
+            </Grid>
+        </Border>
+
+        <!-- زر إعادة ضبط التكبير عند التكبير باللمس -->
+        <Button x:Name="ResetZoomBtn"
+                Text="🔍 الحجم الطبيعي"
+                IsVisible="False"
+                BackgroundColor="#1E6B37"
+                TextColor="White"
+                FontSize="12"
+                FontAttributes="Bold"
+                HeightRequest="36"
+                CornerRadius="18"
+                Padding="12,0"
+                HorizontalOptions="Center"
+                VerticalOptions="Start"
+                Margin="0,68,0,0"
+                Shadow="{OnPlatform Default={Shadow Brush=Black, Opacity=0.3, Radius=6, Offset='0,2'}}"
+                Clicked="OnResetZoomClicked" />
+
+        <!-- ==================== 4. شارة رقم الصفحة في الأسفل (Green Badge) ==================== -->
+        <Border x:Name="PageBadgeUI"
+                VerticalOptions="End"
+                HorizontalOptions="Center"
+                Margin="0,0,0,10"
+                BackgroundColor="{DynamicResource MushafBadgeBg}"
+                StrokeThickness="0"
+                Padding="16,3">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="12" />
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnPageBadgeTapped" />
+            </Border.GestureRecognizers>
+            <Label x:Name="PageNumberBadgeLabel"
+                   Text="1"
+                   TextColor="White"
+                   FontAttributes="Bold"
+                   FontSize="13"
+                   HorizontalOptions="Center" />
+        </Border>
+
+        <!-- ==================== 4.5 شريط متابعة الختمة اليومي ==================== -->
+        <Border x:Name="KhatmahBannerUI"
+                IsVisible="False"
+                VerticalOptions="End"
+                HorizontalOptions="Center"
+                Margin="16,0,16,104"
+                BackgroundColor="{DynamicResource MushafSheetBg}"
+                Stroke="#5EB670"
+                StrokeThickness="1.5"
+                Padding="12,6">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="16" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="Black" Opacity="0.2" Radius="8" Offset="0,2" />
+            </Border.Shadow>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnKhatmahBannerTapped" />
+            </Border.GestureRecognizers>
+            <HorizontalStackLayout Spacing="8" VerticalOptions="Center">
+                <Label x:Name="KhatmahBannerIcon"
+                       Text="🔖"
+                       FontSize="14"
+                       VerticalOptions="Center" />
+                <Label x:Name="KhatmahBannerLabel"
+                       Text="ورد اليوم"
+                       FontSize="12"
+                       FontAttributes="Bold"
+                       TextColor="{DynamicResource MushafTextPrimary}"
+                       VerticalOptions="Center" />
+                <Label Text="←"
+                       FontSize="13"
+                       FontAttributes="Bold"
+                       TextColor="{DynamicResource MushafTextSecondary}"
+                       VerticalOptions="Center" />
             </HorizontalStackLayout>
-        </Frame>
+        </Border>
 
-        <!-- زر عائم للتبديل السريع لملء الشاشة بدون التأثير على الضغط على الآيات -->
-        <Frame x:Name="FullscreenToggleBtn"
-               Grid.Row="2"
-               BackgroundColor="#AA2C6E2C"
-               CornerRadius="25"
-               Padding="0"
-               Margin="15"
-               HeightRequest="50"
-               WidthRequest="50"
-               HorizontalOptions="Start"
-               VerticalOptions="End"
-               HasShadow="False">
-            <Frame.GestureRecognizers>
-                <TapGestureRecognizer Tapped="OnTapScreen"/>
-            </Frame.GestureRecognizers>
-            <Label x:Name="FullscreenBtnLabel" 
-                   Text="⤢" 
-                   FontSize="22" 
-                   TextColor="White" 
-                   HorizontalOptions="Center" 
-                   VerticalOptions="Center"/>
-        </Frame>
+        <!-- ==================== 5. الشريط السفلي العائم الذهبي (Bottom Toolbar) ==================== -->
+        <Border x:Name="FloatingToolbarUI"
+                VerticalOptions="End"
+                HorizontalOptions="Center"
+                Margin="0,0,0,48"
+                BackgroundColor="{DynamicResource MushafToolbarBg}"
+                StrokeThickness="0"
+                Padding="14,8">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="28" />
+            </Border.StrokeShape>
+            <Border.Shadow>
+                <Shadow Brush="Black" Opacity="0.3" Radius="12" Offset="0,4" />
+            </Border.Shadow>
 
-        <!-- ===== لوحة التفسير (Bottom Sheet) ===== -->
+            <HorizontalStackLayout Spacing="16" VerticalOptions="Center">
+                
+                <!-- 1. الوضع الليلي -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnNightModeTapped" />
+                    </Border.GestureRecognizers>
+                    <Label x:Name="NightModeIconLabel" Text="🌙" FontSize="19" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 2. الفهرس -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnIndexTapped" />
+                    </Border.GestureRecognizers>
+                    <Label Text="📑" FontSize="19" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 3. التفسير (مطلب أساسي) -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnTafsirTapped" />
+                    </Border.GestureRecognizers>
+                    <Label Text="📖" FontSize="21" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 4. مشغل الصوت (تلاوة الصفحة) -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnAudioPlayTapped" />
+                    </Border.GestureRecognizers>
+                    <Label x:Name="AudioPlayIconLabel" Text="▶️" FontSize="18" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 5. اختيار القارئ -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnReciterTapped" />
+                    </Border.GestureRecognizers>
+                    <Label Text="👤" FontSize="19" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 6. حفظ الفاصلة -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnBookmarkTapped" />
+                    </Border.GestureRecognizers>
+                    <Label Text="📄" FontSize="19" TextColor="White" VerticalOptions="Center" />
+                </Border>
+
+                <!-- 7. القراءة التلقائية والتمرير (الوضع التفاعلي) -->
+                <Border BackgroundColor="Transparent" StrokeThickness="0" Padding="4">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer Tapped="OnAutoScrollModeTapped" />
+                    </Border.GestureRecognizers>
+                    <Label Text="📜" FontSize="19" TextColor="White" VerticalOptions="Center" ToolTipProperties.Text="القراءة التلقائية والتمرير" />
+                </Border>
+            </HorizontalStackLayout>
+        </Border>
+
+        <!-- ==================== 6. لوحة التفسير (Tafsir Bottom Sheet) ==================== -->
         <Grid x:Name="TafsirOverlay"
-              Grid.Row="0"
-              Grid.RowSpan="4"
               IsVisible="False"
               BackgroundColor="#88000000">
             <Grid.GestureRecognizers>
-                <TapGestureRecognizer Tapped="OnTafsirOverlayTapped"/>
+                <TapGestureRecognizer Tapped="OnCloseTafsirOverlay" />
             </Grid.GestureRecognizers>
 
-            <!-- Border يدعم CornerRadius رباعي على عكس Frame -->
-            <Border BackgroundColor="White"
+            <Border BackgroundColor="{DynamicResource MushafSheetBg}"
                     VerticalOptions="End"
-                    Margin="0"
-                    Padding="20,16">
+                    Padding="16,14"
+                    HeightRequest="520">
                 <Border.StrokeShape>
-                    <RoundRectangle CornerRadius="24,24,0,0"/>
+                    <RoundRectangle CornerRadius="24,24,0,0" />
                 </Border.StrokeShape>
                 <Border.Shadow>
-                    <Shadow Brush="Black" Opacity="0.3" Radius="20" Offset="0,-4"/>
+                    <Shadow Brush="Black" Opacity="0.35" Radius="18" Offset="0,-4" />
                 </Border.Shadow>
                 <Border.GestureRecognizers>
                     <!-- منع إغلاق اللوحة عند النقر عليها -->
-                    <TapGestureRecognizer Tapped="OnTafsirPanelTapped"/>
+                    <TapGestureRecognizer Tapped="OnTafsirPanelTapped" />
                 </Border.GestureRecognizers>
 
-                <VerticalStackLayout Spacing="12">
-                    <BoxView WidthRequest="40"
+                <VerticalStackLayout Spacing="10">
+                    <!-- مقبض السحب -->
+                    <BoxView WidthRequest="44"
                              HeightRequest="4"
                              Color="#CCCCCC"
                              CornerRadius="2"
-                             HorizontalOptions="Center"/>
+                             HorizontalOptions="Center" />
 
-                    <Label x:Name="TafsirAyahTitle"
-                           FontSize="17"
-                           FontAttributes="Bold"
-                           TextColor="#2C6E2C"
-                           HorizontalOptions="Center"
-                           HorizontalTextAlignment="Center"/>
+                    <!-- رأس اللوحة -->
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label x:Name="TafsirSheetTitle"
+                               Grid.Column="0"
+                               Text="📖 تفسير آيات الصفحة"
+                               FontSize="16"
+                               FontAttributes="Bold"
+                               TextColor="#1E6B37"
+                               VerticalOptions="Center" />
+                        <Button Grid.Column="1"
+                                Text="✕"
+                                BackgroundColor="Transparent"
+                                TextColor="#666666"
+                                FontSize="18"
+                                Padding="8,2"
+                                Clicked="OnCloseTafsirOverlay" />
+                    </Grid>
 
-                    <Frame BackgroundColor="#F0FAF0"
-                           CornerRadius="10"
-                           Padding="12,8"
-                           HasShadow="False"
-                           BorderColor="#C8E6C9">
-                        <Label x:Name="TafsirAyahText"
-                               FontSize="20"
-                               TextColor="#1A3A1A"
-                               HorizontalTextAlignment="Center"
-                               LineBreakMode="WordWrap"
-                               HorizontalOptions="Center"/>
-                    </Frame>
-
-                    <BoxView HeightRequest="1" Color="#E0E0E0"/>
-
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,5">
-                        <HorizontalStackLayout Grid.Column="0" Spacing="6" VerticalOptions="Center">
-                            <Label Text="📖" FontSize="14" VerticalOptions="Center"/>
-                            <Label x:Name="TafsirTitleLabel"
-                                   Text="تفسير الجلالين"
-                                   FontAttributes="Bold"
-                                   TextColor="#555555"
-                                   FontSize="14"
-                                   VerticalOptions="Center"/>
-                        </HorizontalStackLayout>
-                        
-                        <Picker x:Name="EditionPicker"
+                    <!-- محدد نوع التفسير أو الترجمة -->
+                    <Grid ColumnDefinitions="Auto,*" Margin="0,2">
+                        <Label Text="مصدر التفسير:"
+                               TextColor="{DynamicResource MushafTextSecondary}"
+                               FontSize="13"
+                               VerticalOptions="Center" />
+                        <Picker x:Name="TafsirEditionPicker"
                                 Grid.Column="1"
-                                Title="اختر التفسير/الترجمة"
-                                FontSize="12"
-                                WidthRequest="160"
-                                HeightRequest="38"
-                                TextColor="#2C6E2C"
-                                TitleColor="#2C6E2C"
-                                SelectedIndexChanged="OnEditionPickerChanged">
+                                Margin="8,0,0,0"
+                                TextColor="#1E6B37"
+                                TitleColor="#1E6B37"
+                                FontSize="13"
+                                SelectedIndexChanged="OnTafsirEditionChanged">
                             <Picker.ItemsSource>
                                 <x:Array Type="{x:Type x:String}">
-                                    <x:String>تفسير الجلالين</x:String>
                                     <x:String>تفسير الميسر</x:String>
-                                    <x:String>الترجمة الإنجليزية</x:String>
+                                    <x:String>تفسير الجلالين</x:String>
+                                    <x:String>الترجمة الإنجليزية (Sahih Int.)</x:String>
                                     <x:String>الترجمة الفرنسية</x:String>
                                     <x:String>الترجمة الأردية</x:String>
                                 </x:Array>
@@ -399,62 +450,335 @@
                         </Picker>
                     </Grid>
 
+                    <!-- شريط الآيات المتواجدة في هذه الصفحة (Chips) -->
+                    <Label Text="اختر الآية:"
+                           FontSize="12"
+                           TextColor="{DynamicResource MushafTextSecondary}" />
+                    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                        <HorizontalStackLayout x:Name="AyahChipsLayout" Spacing="8" Padding="2,4" />
+                    </ScrollView>
+
+                    <!-- بطاقة نص الآية المحددة -->
+                    <Border BackgroundColor="{DynamicResource MushafCardBg}"
+                            Stroke="{DynamicResource MushafFrameInnerBorder}"
+                            StrokeThickness="1"
+                            Padding="12,10">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="10" />
+                        </Border.StrokeShape>
+                        <VerticalStackLayout Spacing="6">
+                            <Label x:Name="SelectedAyahHeaderLabel"
+                                   Text="الآية ..."
+                                   FontSize="12"
+                                   TextColor="#1E6B37"
+                                   FontAttributes="Bold" />
+                            <Label x:Name="SelectedAyahTextLabel"
+                                   Text="..."
+                                   FontFamily="UthmanicHafs"
+                                   FontSize="18"
+                                   TextColor="{DynamicResource MushafTextPrimary}"
+                                   HorizontalTextAlignment="Center"
+                                   LineBreakMode="WordWrap" />
+                            
+                            <!-- أزرار تفاعل الآية -->
+                            <HorizontalStackLayout HorizontalOptions="Center" Spacing="16" Margin="0,4,0,0">
+                                <Button Text="🔊 استمع"
+                                        FontSize="12"
+                                        BackgroundColor="#E8F5E9"
+                                        TextColor="#1E6B37"
+                                        CornerRadius="8"
+                                        HeightRequest="32"
+                                        Padding="10,0"
+                                        Clicked="OnPlaySingleAyahClicked" />
+                                <Button Text="📋 نسخ التفسير"
+                                        FontSize="12"
+                                        BackgroundColor="#F0F0F0"
+                                        TextColor="#333333"
+                                        CornerRadius="8"
+                                        HeightRequest="32"
+                                        Padding="10,0"
+                                        Clicked="OnCopyTafsirClicked" />
+                            </HorizontalStackLayout>
+                        </VerticalStackLayout>
+                    </Border>
+
+                    <!-- نص التفسير -->
                     <ActivityIndicator x:Name="TafsirLoader"
                                        IsRunning="False"
                                        IsVisible="False"
-                                       Color="#2C6E2C"
-                                       HorizontalOptions="Center"/>
-
-                    <ScrollView HeightRequest="150">
-                        <Label x:Name="TafsirBodyLabel"
-                               FontSize="15"
-                               TextColor="#333333"
-                               HorizontalTextAlignment="Start"
-                               LineBreakMode="WordWrap"/>
+                                       Color="#1E6B37"
+                                       HorizontalOptions="Center" />
+                    <ScrollView HeightRequest="140">
+                        <Label x:Name="TafsirContentLabel"
+                               Text=""
+                               FontSize="14"
+                               TextColor="{DynamicResource MushafTextPrimary}"
+                               LineBreakMode="WordWrap"
+                               HorizontalTextAlignment="Start" />
                     </ScrollView>
-
-                    <Button Text="✕  إغلاق التفسير"
-                            BackgroundColor="#2C6E2C"
-                            TextColor="White"
-                            CornerRadius="12"
-                            HeightRequest="44"
-                            Clicked="OnCloseTafsir"/>
                 </VerticalStackLayout>
             </Border>
         </Grid>
 
-        <!-- ===== أزرار التنقل ===== -->
-        <Grid x:Name="FooterUI"
-              Grid.Row="3"
-              ColumnDefinitions="*,Auto,*"
-              Padding="10,6"
-              BackgroundColor="{DynamicResource ReaderFooterBg}">
-            <Button Grid.Column="0"
-                    x:Name="PrevButton"
-                    Text="▶ السابقة"
-                    BackgroundColor="#A5A58D"
-                    TextColor="White"
-                    CornerRadius="8"
-                    HeightRequest="42"
-                    Clicked="OnPrevPage"/>
+        <!-- ==================== 7. فهرس السور والأجزاء (Index Modal) ==================== -->
+        <Grid x:Name="IndexOverlay"
+              IsVisible="False"
+              BackgroundColor="#88000000">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnCloseIndexOverlay" />
+            </Grid.GestureRecognizers>
 
-            <Label Grid.Column="1"
-                   x:Name="PageCounterLabel"
-                   Text="1 / 604"
-                   HorizontalOptions="Center"
-                   VerticalOptions="Center"
-                   TextColor="#555555"
-                   FontSize="13"
-                   Margin="12,0"/>
+            <Border BackgroundColor="{DynamicResource MushafSheetBg}"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center"
+                    WidthRequest="350"
+                    HeightRequest="560"
+                    Padding="16,14">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="20" />
+                </Border.StrokeShape>
+                <Border.Shadow>
+                    <Shadow Brush="Black" Opacity="0.3" Radius="15" Offset="0,4" />
+                </Border.Shadow>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTafsirPanelTapped" />
+                </Border.GestureRecognizers>
 
-            <Button Grid.Column="2"
-                    x:Name="NextButton"
-                    Text="◀ التالية"
-                    BackgroundColor="#2C6E2C"
-                    TextColor="White"
-                    CornerRadius="8"
-                    HeightRequest="42"
-                    Clicked="OnNextPage"/>
+                <Grid RowDefinitions="Auto,Auto,Auto,*">
+                    <!-- الرأس -->
+                    <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                        <Label Text="📑 فهرس القرآن الكريم"
+                               FontSize="16"
+                               FontAttributes="Bold"
+                               TextColor="#1E6B37"
+                               VerticalOptions="Center" />
+                        <Button Grid.Column="1"
+                                Text="✕"
+                                BackgroundColor="Transparent"
+                                TextColor="#666666"
+                                FontSize="18"
+                                Padding="8,2"
+                                Clicked="OnCloseIndexOverlay" />
+                    </Grid>
+
+                    <!-- محرك بحث السور -->
+                    <SearchBar x:Name="SurahSearchBar"
+                               Grid.Row="1"
+                               Placeholder="ابحث باسم السورة..."
+                               Margin="0,8,0,4"
+                               HeightRequest="40"
+                               FontSize="13"
+                               TextChanged="OnSurahSearchTextChanged" />
+
+                    <!-- أزرار التبديل بين السور والأجزاء -->
+                    <Grid Grid.Row="2" ColumnDefinitions="*,*" Margin="0,4,0,8">
+                        <Button x:Name="SurahsTabBtn"
+                                Grid.Column="0"
+                                Text="📖 السور (١١٤)"
+                                BackgroundColor="#1E6B37"
+                                TextColor="White"
+                                CornerRadius="8"
+                                HeightRequest="36"
+                                Margin="2"
+                                FontSize="12"
+                                Clicked="OnSurahsTabClicked" />
+                        <Button x:Name="JuzsTabBtn"
+                                Grid.Column="1"
+                                Text="✨ الأجزاء (٣٠)"
+                                BackgroundColor="#E0E0E0"
+                                TextColor="#333333"
+                                CornerRadius="8"
+                                HeightRequest="36"
+                                Margin="2"
+                                FontSize="12"
+                                Clicked="OnJuzsTabClicked" />
+                    </Grid>
+
+                    <!-- قائمة السور -->
+                    <CollectionView x:Name="SurahsCollectionView"
+                                    Grid.Row="3"
+                                    IsVisible="True"
+                                    SelectionMode="None">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Border BackgroundColor="{DynamicResource MushafCardBg}"
+                                        StrokeThickness="0"
+                                        Margin="0,3"
+                                        Padding="10,8">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="10" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnSurahItemTapped" CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Grid.Column="0"
+                                                BackgroundColor="#1E6B37"
+                                                StrokeThickness="0"
+                                                WidthRequest="32"
+                                                HeightRequest="32">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="16" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding SurahNumber}"
+                                                   TextColor="White"
+                                                   FontSize="12"
+                                                   FontAttributes="Bold"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center" />
+                                        </Border>
+
+                                        <VerticalStackLayout Grid.Column="1" Margin="10,0" VerticalOptions="Center">
+                                            <Label Text="{Binding SurahName, StringFormat='سورة {0}'}"
+                                                   FontSize="14"
+                                                   FontAttributes="Bold"
+                                                   TextColor="{DynamicResource MushafTextPrimary}" />
+                                            <Label Text="{Binding RevelationType, StringFormat='{0} - آياتها: {1}'}"
+                                                   FontSize="11"
+                                                   TextColor="{DynamicResource MushafTextSecondary}" />
+                                        </VerticalStackLayout>
+
+                                        <Border Grid.Column="2"
+                                                BackgroundColor="#E8F5E9"
+                                                StrokeThickness="0"
+                                                Padding="8,4">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="8" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding StartPage, StringFormat='ص {0}'}"
+                                                   FontSize="11"
+                                                   TextColor="#1E6B37"
+                                                   FontAttributes="Bold" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+
+                    <!-- قائمة الأجزاء -->
+                    <CollectionView x:Name="JuzsCollectionView"
+                                    Grid.Row="3"
+                                    IsVisible="False"
+                                    SelectionMode="None">
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate>
+                                <Border BackgroundColor="{DynamicResource MushafCardBg}"
+                                        StrokeThickness="0"
+                                        Margin="0,3"
+                                        Padding="10,10">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="10" />
+                                    </Border.StrokeShape>
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="OnJuzItemTapped" CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+                                    <Grid ColumnDefinitions="Auto,*,Auto">
+                                        <Border Grid.Column="0"
+                                                BackgroundColor="#D4A359"
+                                                StrokeThickness="0"
+                                                WidthRequest="32"
+                                                HeightRequest="32">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="16" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding JuzNumber}"
+                                                   TextColor="White"
+                                                   FontSize="12"
+                                                   FontAttributes="Bold"
+                                                   HorizontalOptions="Center"
+                                                   VerticalOptions="Center" />
+                                        </Border>
+
+                                        <Label Grid.Column="1"
+                                               Text="{Binding JuzName}"
+                                               FontSize="14"
+                                               FontAttributes="Bold"
+                                               TextColor="{DynamicResource MushafTextPrimary}"
+                                               Margin="10,0"
+                                               VerticalOptions="Center" />
+
+                                        <Border Grid.Column="2"
+                                                BackgroundColor="#FFF8E1"
+                                                StrokeThickness="0"
+                                                Padding="8,4">
+                                            <Border.StrokeShape>
+                                                <RoundRectangle CornerRadius="8" />
+                                            </Border.StrokeShape>
+                                            <Label Text="{Binding StartPage, StringFormat='ص {0}'}"
+                                                   FontSize="11"
+                                                   TextColor="#B38600"
+                                                   FontAttributes="Bold" />
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ==================== 8. نافذة الانتقال لصفحة (Jump Dialog) ==================== -->
+        <Grid x:Name="JumpDialogOverlay"
+              IsVisible="False"
+              BackgroundColor="#88000000">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnCloseJumpDialog" />
+            </Grid.GestureRecognizers>
+
+            <Border BackgroundColor="{DynamicResource MushafSheetBg}"
+                    VerticalOptions="Center"
+                    HorizontalOptions="Center"
+                    WidthRequest="300"
+                    Padding="20">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="16" />
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnTafsirPanelTapped" />
+                </Border.GestureRecognizers>
+
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="انتقال إلى صفحة"
+                           FontSize="16"
+                           FontAttributes="Bold"
+                           TextColor="#1E6B37"
+                           HorizontalOptions="Center" />
+
+                    <HorizontalStackLayout HorizontalOptions="Center" Spacing="6" VerticalOptions="Center">
+                        <Entry x:Name="JumpPageEntry"
+                               Text="1"
+                               Keyboard="Numeric"
+                               FontSize="18"
+                               WidthRequest="70"
+                               HeightRequest="42"
+                               HorizontalTextAlignment="Center"
+                               TextColor="{DynamicResource MushafTextPrimary}" />
+                        <Label Text="/ 604"
+                               FontSize="14"
+                               TextColor="{DynamicResource MushafTextSecondary}"
+                               VerticalOptions="Center" />
+                    </HorizontalStackLayout>
+
+                    <Grid ColumnDefinitions="*,*" Margin="0,8,0,0">
+                        <Button Grid.Column="0"
+                                Text="انتقال"
+                                BackgroundColor="#1E6B37"
+                                TextColor="White"
+                                CornerRadius="8"
+                                Margin="4,0"
+                                Clicked="OnConfirmJumpClicked" />
+                        <Button Grid.Column="1"
+                                Text="إلغاء"
+                                BackgroundColor="#E0E0E0"
+                                TextColor="#333333"
+                                CornerRadius="8"
+                                Margin="4,0"
+                                Clicked="OnCloseJumpDialog" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
         </Grid>
 
     </Grid>

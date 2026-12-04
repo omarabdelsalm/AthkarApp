@@ -1,3 +1,5 @@
 <Solution>
-  <Project Path="AthkarApp/AthkarApp.csproj" />
+  <Project Path="AthkarApp/AthkarApp.csproj">
+    <Deploy />
+  </Project>
 </Solution>

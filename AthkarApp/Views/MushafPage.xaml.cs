@@ -1,74 +1,84 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using AthkarApp.Models;
 using AthkarApp.Services;
-using CommunityToolkit.Maui.Views;
+using Plugin.Maui.Audio;
 
 namespace AthkarApp.Views;
+
+public class SurahIndexModel
+{
+    public int SurahNumber { get; set; }
+    public string SurahName { get; set; } = string.Empty;
+    public string RevelationType { get; set; } = string.Empty;
+    public int NumberOfAyahs { get; set; }
+    public int StartPage { get; set; }
+}
+
+public class JuzIndexModel
+{
+    public int JuzNumber { get; set; }
+    public string JuzName { get; set; } = string.Empty;
+    public int StartPage { get; set; }
+}
 
 [QueryProperty(nameof(StartPage), "Page")]
 public partial class MushafPage : ContentPage
 {
+    private readonly IMushafPageImageService _pageImageService;
     private readonly IQuranApiService _quranApiService;
+    private readonly AchievementsService _achievementsService;
+    private readonly IAudioManager _audioManager;
 
-    private bool _isScrollMode = true;
-    private int  _currentPage  = 1;
-    private bool _isFullscreen = false;
-    private bool _isAutoScrolling = false;
-    private int  _scrollSpeed = 1; // 1, 2, 3
-    private int  _currentAyahIndex = 0;
+    private int _currentPage = 1;
+    private bool _isNightMode = false;
+    private bool _areToolbarsVisible = true;
+    private bool _isKhatmahBannerActive = false;
+    private bool _isPlayingAudio = false;
+    private IAudioPlayer? _audioPlayer;
+    private CancellationTokenSource? _audioCts;
+
+    private List<Ayah> _currentPageAyahs = new();
+    private Ayah? _selectedAyahForTafsir;
+    private string _currentTafsirEdition = "ar.muyassar";
+    private readonly HashSet<int> _readPagesToday = new();
+
+    private readonly List<SurahIndexModel> _allSurahsList = new();
+    private readonly List<JuzIndexModel> _allJuzsList = new();
 
     private const string LastReadPageKey = "Mushaf_LastReadPage";
     private const string BookmarkPageKey = "Mushaf_BookmarkPage";
+    private const string NightModeKey = "Mushaf_IsNightMode";
 
-    private readonly ObservableCollection<PageData> _carouselPages = new();
-    private readonly AchievementsService _achievementsService;
-    private HashSet<int> _readPagesToday = new HashSet<int>();
-
-    public MushafPage(IQuranApiService quranApiService, AchievementsService achievementsService)
+    public MushafPage(
+        IMushafPageImageService pageImageService,
+        IQuranApiService quranApiService,
+        AchievementsService achievementsService,
+        IAudioManager audioManager)
     {
         InitializeComponent();
+
+        _pageImageService = pageImageService;
         _quranApiService = quranApiService;
         _achievementsService = achievementsService;
+        _audioManager = audioManager;
 
-        // تهيئة 604 صفحة فارغة لتسريع الأداء ومنع التعليق
-        for (int i = 1; i <= 604; i++)
-        {
-            _carouselPages.Add(new PageData { Number = i, Ayahs = new List<Ayah>() });
-        }
+        InitIndexData();
 
-        SwipeModeView.ItemsSource = _carouselPages;
+        // استعادة الوضع الليلي المفضل
+        _isNightMode = Preferences.Default.Get(NightModeKey, false);
+        ApplyTheme(_isNightMode);
 
-        ApplyReaderTheme(Preferences.Default.Get("Mushaf_ReaderTheme", "sepia"));
-        Resources["MushafFontSize"] = Preferences.Default.Get("MushafFontSize", 24.0);
+        // استعادة خيار التفسير المفضل
+        _currentTafsirEdition = Preferences.Default.Get("Tafsir_SelectedEdition", "ar.muyassar");
+        TafsirEditionPicker.SelectedIndex = GetEditionIndex(_currentTafsirEdition);
 
-        int startPage = Preferences.Default.Get(LastReadPageKey, 1);
-        LoadScrollPage(startPage);
-    }
+        // بدء القراءة من آخر صفحة توقف عندها المستخدم
+        int savedPage = Preferences.Default.Get(LastReadPageKey, 1);
+        if (savedPage < 1 || savedPage > 604) savedPage = 1;
+        _currentPage = savedPage;
 
-    private void OnIncreaseFontSize(object sender, EventArgs e)
-    {
-        if (Resources.TryGetValue("MushafFontSize", out var value) && value is double size)
-        {
-            if (size < 40)
-            {
-                size += 2;
-                Resources["MushafFontSize"] = size;
-                Preferences.Default.Set("MushafFontSize", size);
-            }
-        }
-    }
-
-    private void OnDecreaseFontSize(object sender, EventArgs e)
-    {
-        if (Resources.TryGetValue("MushafFontSize", out var value) && value is double size)
-        {
-            if (size > 14)
-            {
-                size -= 2;
-                Resources["MushafFontSize"] = size;
-                Preferences.Default.Set("MushafFontSize", size);
-            }
-        }
+        LoadPage(_currentPage);
     }
 
     public string StartPage
@@ -79,637 +89,1156 @@ public partial class MushafPage : ContentPage
             {
                 if (pageNum >= 1 && pageNum <= 604)
                 {
-                    if (_isScrollMode)
-                    {
-                        LoadScrollPage(pageNum);
-                    }
-                    else
-                    {
-                        _ = GoToCarouselPage(pageNum);
-                    }
+                    _currentPage = pageNum;
+                    LoadPage(_currentPage);
                 }
             }
         }
     }
 
-    // ===================== تحميل الصفحة (وضع التمرير) =====================
+    // ==================== تحميل وعرض الصفحة ====================
 
-    private async void LoadScrollPage(int pageNumber)
+    private async void LoadPage(int pageNumber, bool forceReload = false)
     {
-        if (pageNumber < 1 || pageNumber > 604) return;
-
+        if (pageNumber < 1) pageNumber = 1;
+        if (pageNumber > 604) pageNumber = 604;
         _currentPage = pageNumber;
-        UpdateNavUI();
 
-        MainLoader.IsRunning = true;
-        MainLoader.IsVisible = true;
+        // إيقاف أي تلاوة صوتية جارية عند تغيير الصفحة
+        StopAudio();
+        ResetZoom();
 
-        var pageData = await _quranApiService.GetPageAsync(pageNumber);
-        
-        MainLoader.IsRunning = false;
-        MainLoader.IsVisible = false;
+        // 1. تحديث بيانات الشريط العلوي وشارة الصفحة فوراً
+        var pageInfo = _pageImageService.GetPageInfo(pageNumber);
+        CurrentSurahLabel.Text = pageInfo.SurahName.StartsWith("سورة") ? pageInfo.SurahName : $"سورة {pageInfo.SurahName}";
+        JuzLabel.Text = pageInfo.JuzName;
+        PageNumberBadgeLabel.Text = pageNumber.ToString();
+        TafsirSheetTitle.Text = $"📖 تفسير آيات صفحة {pageNumber} ({pageInfo.SurahName})";
 
-        if (pageData?.Ayahs == null || !pageData.Ayahs.Any())
+        // تحديث حالة العلامة المرجعية
+        int savedBookmark = Preferences.Default.Get(BookmarkPageKey, 0);
+        BookmarkHeaderIcon.Opacity = (savedBookmark == pageNumber) ? 1.0 : 0.5;
+
+        // حفظ الصفحة في الذاكرة لتسجيل آخر قراءة
+        Preferences.Default.Set(LastReadPageKey, pageNumber);
+
+        // تسجيل إنجاز القراءة اليومي
+        if (!_readPagesToday.Contains(pageNumber))
         {
-            BindableLayout.SetItemsSource(AyahsLayout, null);
-            if (Connectivity.Current.NetworkAccess != NetworkAccess.Internet)
+            _readPagesToday.Add(pageNumber);
+            _achievementsService.AddQuranPage();
+        }
+        CheckKhatmahProgress();
+
+        // 2. تحميل صورة الصفحة (محلياً أو تنزيلها مع كاش سريع)
+        OfflineView.IsVisible = false;
+        PageLoader.IsRunning = true;
+        PageLoader.IsVisible = true;
+
+        try
+        {
+            string? imagePath = await _pageImageService.GetPageImagePathAsync(pageNumber, _isNightMode);
+
+            PageLoader.IsRunning = false;
+            PageLoader.IsVisible = false;
+
+            if (!string.IsNullOrEmpty(imagePath) && File.Exists(imagePath))
             {
-                await DisplayAlert("تنبيه", "هذه الصفحة غير محملة أوفلاين. يرجى الاتصال بالإنترنت مرة واحدة لتحميلها أو عمل مزامنة شاملة من صفحة السور.", "حسناً");
+                PageImageView.Source = ImageSource.FromFile(imagePath);
+                OfflineView.IsVisible = false;
             }
+            else
+            {
+                PageImageView.Source = null;
+                OfflineView.IsVisible = true;
+            }
+
+            // تحميل الصفحات المجاورة في الخلفية لتسريع التقليب
+            _pageImageService.PreloadAdjacentPages(pageNumber, _isNightMode);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Error loading page image: {ex.Message}");
+            PageLoader.IsRunning = false;
+            PageLoader.IsVisible = false;
+            OfflineView.IsVisible = true;
+        }
+
+        // 3. جلب بيانات الآيات لهذه الصفحة للتفسير والتلاوة في الخلفية
+        _ = LoadPageAyahsAsync(pageNumber);
+    }
+
+    private async Task LoadPageAyahsAsync(int pageNumber)
+    {
+        try
+        {
+            var data = await _quranApiService.GetPageAsync(pageNumber);
+            if (data?.Ayahs != null && data.Ayahs.Any())
+            {
+                _currentPageAyahs = data.Ayahs;
+
+                // تحديث اسم السورة الحقيقي من الآيات إن وجد
+                var firstAyah = _currentPageAyahs.FirstOrDefault();
+                if (firstAyah?.Surah != null && !string.IsNullOrEmpty(firstAyah.Surah.Name))
+                {
+                    string cleanName = firstAyah.Surah.Name;
+                    cleanName = System.Text.RegularExpressions.Regex.Replace(cleanName, @"^سُ?و?ر?َ?ة?ُ?\s*", "").Trim();
+                    CurrentSurahLabel.Text = $"سورة {cleanName}";
+                }
+            }
+            else
+            {
+                _currentPageAyahs = new List<Ayah>();
+            }
+        }
+        catch
+        {
+            _currentPageAyahs = new List<Ayah>();
+        }
+    }
+
+    private void OnRetryDownloadClicked(object sender, EventArgs e)
+    {
+        LoadPage(_currentPage, true);
+    }
+
+    // ==================== التنقل والإيماءات والتكبير ====================
+
+    private double _currentScale = 1;
+    private double _startScale = 1;
+    private double _xOffset = 0;
+    private double _yOffset = 0;
+
+    private void OnPagePinchUpdated(object? sender, PinchGestureUpdatedEventArgs e)
+    {
+        if (e.Status == GestureStatus.Started)
+        {
+            _startScale = PageImageView.Scale;
+            PageImageView.AnchorX = 0.5;
+            PageImageView.AnchorY = 0.5;
+        }
+        else if (e.Status == GestureStatus.Running)
+        {
+            _currentScale += (e.Scale - 1) * _startScale;
+            _currentScale = Math.Clamp(_currentScale, 1.0, 3.5);
+            PageImageView.Scale = _currentScale;
+            ResetZoomBtn.IsVisible = _currentScale > 1.15;
+        }
+        else if (e.Status == GestureStatus.Completed)
+        {
+            if (_currentScale <= 1.05)
+            {
+                ResetZoom();
+            }
+        }
+    }
+
+    private void OnPagePanUpdated(object? sender, PanUpdatedEventArgs e)
+    {
+        if (PageImageView.Scale <= 1.05) return;
+
+        if (e.StatusType == GestureStatus.Running)
+        {
+            PageImageView.TranslationX = _xOffset + e.TotalX;
+            PageImageView.TranslationY = _yOffset + e.TotalY;
+        }
+        else if (e.StatusType == GestureStatus.Completed)
+        {
+            _xOffset = PageImageView.TranslationX;
+            _yOffset = PageImageView.TranslationY;
+        }
+    }
+
+    private async void OnPageDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (PageImageView.Scale > 1.15)
+        {
+            ResetZoom();
+        }
+        else
+        {
+            _currentScale = 2.0;
+            ResetZoomBtn.IsVisible = true;
+            await PageImageView.ScaleTo(2.0, 220, Easing.CubicOut);
+        }
+    }
+
+    private void OnResetZoomClicked(object? sender, EventArgs e)
+    {
+        ResetZoom();
+    }
+
+    private void ResetZoom()
+    {
+        _currentScale = 1.0;
+        _startScale = 1.0;
+        _xOffset = 0;
+        _yOffset = 0;
+        ResetZoomBtn.IsVisible = false;
+        PageImageView.ScaleTo(1.0, 150, Easing.CubicOut);
+        PageImageView.TranslateTo(0, 0, 150, Easing.CubicOut);
+    }
+
+    private void OnSwipeLeft(object sender, SwipedEventArgs e)
+    {
+        if (PageImageView.Scale > 1.15) return;
+        // سحب لليسار = الصفحة التالية في المصحف
+        GoToNextPage();
+    }
+
+    private void OnSwipeRight(object sender, SwipedEventArgs e)
+    {
+        if (PageImageView.Scale > 1.15) return;
+        // سحب لليمين = الصفحة السابقة في المصحف
+        GoToPrevPage();
+    }
+
+    private void OnLeftPageTapped(object sender, TappedEventArgs e)
+    {
+        if (PageImageView.Scale > 1.15) return;
+        // نقر الثلث الأيسر من الشاشة = الصفحة التالية
+        GoToNextPage();
+    }
+
+    private void OnRightPageTapped(object sender, TappedEventArgs e)
+    {
+        if (PageImageView.Scale > 1.15) return;
+        // نقر الثلث الأيمن من الشاشة = الصفحة السابقة
+        GoToPrevPage();
+    }
+
+    private void OnCenterScreenTapped(object sender, TappedEventArgs e)
+    {
+        // نقر الثلث الأوسط من الشاشة = التبديل بين وضع القراءة الصافية (ملء الشاشة) ووضع الأشرطة
+        ToggleToolbars();
+    }
+
+    private async void GoToNextPage()
+    {
+        if (_currentPage < 604)
+        {
+            await AnimatePageTransition(true);
+            LoadPage(_currentPage + 1);
+        }
+    }
+
+    private async void GoToPrevPage()
+    {
+        if (_currentPage > 1)
+        {
+            await AnimatePageTransition(false);
+            LoadPage(_currentPage - 1);
+        }
+    }
+
+    private async Task AnimatePageTransition(bool isNext)
+    {
+        try
+        {
+            // تأثير انتقال ناعم جداً
+            await OuterPageBorder.FadeTo(0.4, 70);
+            await OuterPageBorder.FadeTo(1.0, 100);
+        }
+        catch
+        {
+            // تجاهل أي خطأ في التحريك
+        }
+    }
+
+    private void ToggleToolbars()
+    {
+        _areToolbarsVisible = !_areToolbarsVisible;
+
+        HeaderUI.FadeTo(_areToolbarsVisible ? 1.0 : 0.0, 180);
+        HeaderUI.IsVisible = _areToolbarsVisible;
+
+        FloatingToolbarUI.FadeTo(_areToolbarsVisible ? 1.0 : 0.0, 180);
+        FloatingToolbarUI.IsVisible = _areToolbarsVisible;
+
+        PageBadgeUI.FadeTo(_areToolbarsVisible ? 1.0 : 0.0, 180);
+        PageBadgeUI.IsVisible = _areToolbarsVisible;
+
+        if (_isKhatmahBannerActive)
+        {
+            KhatmahBannerUI.FadeTo(_areToolbarsVisible ? 1.0 : 0.0, 180);
+            KhatmahBannerUI.IsVisible = _areToolbarsVisible;
+        }
+        else
+        {
+            KhatmahBannerUI.IsVisible = false;
+        }
+    }
+
+    // ==================== المظهر والوضع الليلي ====================
+
+    private void OnNightModeTapped(object sender, TappedEventArgs e)
+    {
+        _isNightMode = !_isNightMode;
+        Preferences.Default.Set(NightModeKey, _isNightMode);
+        ApplyTheme(_isNightMode);
+        LoadPage(_currentPage);
+    }
+
+    private void ApplyTheme(bool isNight)
+    {
+        Color pageBg = isNight ? Color.FromArgb("#121212") : Color.FromArgb("#FAF6EE");
+        Color paperColor = isNight ? Color.FromArgb("#181818") : Color.FromArgb("#FFFDF8");
+        Color frameBorder = isNight ? Color.FromArgb("#7A6230") : Color.FromArgb("#C5A059");
+        Color innerFrameBorder = isNight ? Color.FromArgb("#5A4822") : Color.FromArgb("#D4B06A");
+        Color headerBg = isNight ? Color.FromArgb("#192D1F") : Color.FromArgb("#1E6B37");
+        Color toolbarBg = isNight ? Color.FromArgb("#2C2618") : Color.FromArgb("#D4A359");
+        Color badgeBg = isNight ? Color.FromArgb("#192D1F") : Color.FromArgb("#1E6B37");
+        Color sheetBg = isNight ? Color.FromArgb("#1E1E1E") : Color.FromArgb("#FFFFFF");
+        Color textPrimary = isNight ? Color.FromArgb("#E0E0E0") : Color.FromArgb("#1A1A1A");
+        Color textSecondary = isNight ? Color.FromArgb("#A0A0A0") : Color.FromArgb("#666666");
+        Color cardBg = isNight ? Color.FromArgb("#2A2A2A") : Color.FromArgb("#F8F5EE");
+
+        // 1. التعيين المباشر الصريح لجميع العناصر لمنع أي تداخل مع ثيم النظام الداكن
+        BackgroundColor = pageBg;
+        if (RootGrid != null) RootGrid.BackgroundColor = pageBg;
+        if (OuterPageBorder != null)
+        {
+            OuterPageBorder.Background = new SolidColorBrush(paperColor);
+            OuterPageBorder.Stroke = new SolidColorBrush(frameBorder);
+        }
+        if (InnerPageBorder != null)
+        {
+            InnerPageBorder.Background = new SolidColorBrush(paperColor);
+            InnerPageBorder.Stroke = new SolidColorBrush(innerFrameBorder);
+        }
+        if (PageImageContainer != null)
+        {
+            PageImageContainer.BackgroundColor = paperColor;
+        }
+
+        if (HeaderUI != null) HeaderUI.BackgroundColor = headerBg;
+        if (FloatingToolbarUI != null) FloatingToolbarUI.Background = new SolidColorBrush(toolbarBg);
+        if (PageBadgeUI != null) PageBadgeUI.Background = new SolidColorBrush(badgeBg);
+
+        if (NightModeIconLabel != null) NightModeIconLabel.Text = isNight ? "☀️" : "🌙";
+
+        // 2. تحديث قواميس الموارد
+        Resources["MushafPageBg"] = pageBg;
+        Resources["MushafPagePaper"] = paperColor;
+        Resources["MushafPagePaperBrush"] = new SolidColorBrush(paperColor);
+        Resources["MushafFrameBorderBrush"] = new SolidColorBrush(frameBorder);
+        Resources["MushafFrameInnerBorderBrush"] = new SolidColorBrush(innerFrameBorder);
+        Resources["MushafHeaderBg"] = headerBg;
+        Resources["MushafFrameBorder"] = frameBorder;
+        Resources["MushafFrameInnerBorder"] = innerFrameBorder;
+        Resources["MushafToolbarBg"] = toolbarBg;
+        Resources["MushafBadgeBg"] = badgeBg;
+        Resources["MushafSheetBg"] = sheetBg;
+        Resources["MushafTextPrimary"] = textPrimary;
+        Resources["MushafTextSecondary"] = textSecondary;
+        Resources["MushafCardBg"] = cardBg;
+
+        UpdateKhatmahBanner();
+    }
+
+    // ==================== لوحة التفسير (مطلب أساسي) ====================
+
+    private async void OnTafsirTapped(object sender, EventArgs e)
+    {
+        TafsirOverlay.IsVisible = true;
+
+        // التأكد من توفر آيات الصفحة
+        if (!_currentPageAyahs.Any())
+        {
+            TafsirLoader.IsRunning = true;
+            TafsirLoader.IsVisible = true;
+            await LoadPageAyahsAsync(_currentPage);
+            TafsirLoader.IsRunning = false;
+            TafsirLoader.IsVisible = false;
+        }
+
+        PopulateAyahChips();
+    }
+
+    private void PopulateAyahChips()
+    {
+        AyahChipsLayout.Children.Clear();
+
+        if (!_currentPageAyahs.Any())
+        {
+            SelectedAyahHeaderLabel.Text = "تنبيه";
+            SelectedAyahTextLabel.Text = "لا توجد آيات محملة لهذه الصفحة حالياً. تأكد من اتصالك بالإنترنت.";
+            TafsirContentLabel.Text = "";
             return;
         }
 
-        bool showBismillah = pageData.Ayahs.Any(a =>
-            a.NumberInSurah == 1 &&
-            a.Surah?.Number != 9 &&
-            a.Surah?.Number != 1);
-
-        BismillahLabel.IsVisible = showBismillah;
-
-        var firstAyah = pageData.Ayahs.First();
-        CurrentSurahLabel.Text = firstAyah.Surah?.Name ?? "";
-
-        BindableLayout.SetItemsSource(AyahsLayout, pageData.Ayahs);
-
-        // عودة للأعلى بشكل فوري
-        if (AyahsScrollView != null && pageData.Ayahs.Any())
+        foreach (var ayah in _currentPageAyahs)
         {
-            AyahsScrollView.ScrollToAsync(0, 0, false);
+            var btn = new Button
+            {
+                Text = $"الآية {ayah.NumberInSurah}",
+                FontSize = 12,
+                CornerRadius = 14,
+                HeightRequest = 32,
+                Padding = new Thickness(12, 0),
+                BackgroundColor = Color.FromArgb("#F0F0F0"),
+                TextColor = Color.FromArgb("#333333"),
+                BindingContext = ayah
+            };
+
+            btn.Clicked += (s, args) =>
+            {
+                if (s is Button b && b.BindingContext is Ayah clickedAyah)
+                {
+                    SelectAyahForTafsir(clickedAyah, b);
+                }
+            };
+
+            AyahChipsLayout.Children.Add(btn);
+        }
+
+        // اختيار الآية الأولى افتراضياً
+        if (AyahChipsLayout.Children.FirstOrDefault() is Button firstBtn && firstBtn.BindingContext is Ayah firstAyah)
+        {
+            SelectAyahForTafsir(firstAyah, firstBtn);
         }
     }
 
-    // ===================== تحميل صفحات CarouselView =====================
-
-    // ===================== تحميل صفحات CarouselView (صفحة محددة) =====================
-
-    private async Task LoadCarouselPage(int pageNumber)
+    private async void SelectAyahForTafsir(Ayah ayah, Button activeBtn)
     {
-        if (pageNumber < 1 || pageNumber > 604) return;
-        
-        // إذا تم تحميلها مسبقاً، تخطى
-        var existingPage = _carouselPages[pageNumber - 1];
-        if (existingPage.Ayahs != null && existingPage.Ayahs.Any()) return;
+        _selectedAyahForTafsir = ayah;
 
-        MainLoader.IsRunning = true;
-        MainLoader.IsVisible = true;
-
-        var data = await _quranApiService.GetPageAsync(pageNumber);
-
-        MainLoader.IsRunning = false;
-        MainLoader.IsVisible = false;
-
-        if (data != null)
+        // تمييز الزر النشط
+        foreach (var child in AyahChipsLayout.Children)
         {
-            data.HasBismillah = data.Ayahs?.Any(a =>
-                a.NumberInSurah == 1 &&
-                a.Surah?.Number != 9 &&
-                a.Surah?.Number != 1) ?? false;
-
-            // تحديث بالصفحة المحملة بلا استبدال الكائن لتجنب إعادة تعيين 
-            existingPage.Ayahs = data.Ayahs;
-            existingPage.HasBismillah = data.HasBismillah;
-        }
-    }
-
-    // ===================== تبديل الأوضاع =====================
-
-    private void OnScrollModeClicked(object sender, EventArgs e)
-    {
-        _isScrollMode = true;
-        AyahsScrollView.IsVisible     = true;
-        SwipeModeView.IsVisible       = false;
-
-        ScrollModeBtnCtrl.BackgroundColor = Color.FromArgb("#2C6E2C");
-        SwipeModeBtnCtrl.BackgroundColor  = Color.FromArgb("#A5A58D");
-
-        _isFullscreen = true;
-        UpdateFullscreenState();
-
-        LoadScrollPage(_currentPage);
-    }
-
-    private async void OnSwipeModeClicked(object sender, EventArgs e)
-    {
-        StopAutoScroll();
-        _isScrollMode = false;
-        AyahsScrollView.IsVisible     = false;
-        SwipeModeView.IsVisible       = true;
-
-        ScrollModeBtnCtrl.BackgroundColor = Color.FromArgb("#A5A58D");
-        SwipeModeBtnCtrl.BackgroundColor  = Color.FromArgb("#2C6E2C");
-
-        _isFullscreen = true;
-        UpdateFullscreenState();
-
-        await LoadCarouselPage(_currentPage);
-        SwipeModeView.Position = _currentPage - 1;
-    }
-
-    // ===================== التنقل =====================
-
-    private void OnNextPage(object sender, EventArgs e)
-    {
-        StopAutoScroll();
-        if (_isScrollMode)
-        {
-            LoadScrollPage(_currentPage + 1);
-        }
-        else
-        {
-            if (SwipeModeView.Position < _carouselPages.Count - 1)
-                SwipeModeView.Position++;
-        }
-    }
-
-    private void OnPrevPage(object sender, EventArgs e)
-    {
-        StopAutoScroll();
-        if (_isScrollMode)
-        {
-            LoadScrollPage(_currentPage - 1);
-        }
-        else
-        {
-            if (SwipeModeView.Position > 0)
-                SwipeModeView.Position--;
-        }
-    }
-
-    private void OnPageEntryCompleted(object sender, EventArgs e)
-    {
-        StopAutoScroll();
-        if (int.TryParse(PageEntry.Text, out int p) && p >= 1 && p <= 604)
-        {
-            if (_isScrollMode)
-                LoadScrollPage(p);
-            else
-                _ = GoToCarouselPage(p);
-        }
-        else
-        {
-            PageEntry.Text = _currentPage.ToString();
-        }
-    }
-
-    private async Task GoToCarouselPage(int pageNum)
-    {
-        await LoadCarouselPage(pageNum);
-        SwipeModeView.Position = pageNum - 1;
-    }
-
-    private void OnCarouselPositionChanged(object sender, PositionChangedEventArgs e)
-    {
-        _currentPage = e.CurrentPosition + 1;
-        UpdateNavUI();
-
-        var current = _carouselPages[e.CurrentPosition];
-        if (current.Ayahs != null && current.Ayahs.Any())
-        {
-            CurrentSurahLabel.Text = current.Ayahs.First().Surah?.Name ?? "";
+            if (child is Button b)
+            {
+                b.BackgroundColor = (b == activeBtn) ? Color.FromArgb("#1E6B37") : Color.FromArgb("#F0F0F0");
+                b.TextColor = (b == activeBtn) ? Colors.White : Color.FromArgb("#333333");
+            }
         }
 
-        // تحميل الصفحة الحالية (إذا لم تكن)، والسابقة والتالية
-        _ = LoadCarouselPage(_currentPage);
-        _ = LoadCarouselPage(_currentPage + 1);
-        _ = LoadCarouselPage(_currentPage - 1);
-    }
+        string surahName = ayah.Surah?.Name ?? "";
+        SelectedAyahHeaderLabel.Text = $"سورة {surahName} — الآية {ayah.NumberInSurah}";
+        SelectedAyahTextLabel.Text = ayah.Text;
 
-    // ===================== تحديد الآية =====================
-
-    private void OnAyahTapped(object sender, TappedEventArgs e)
-    {
-        if (e.Parameter is Ayah ayah)
-        {
-            ShowTafsir(ayah);
-        }
-    }
-
-    // ===================== التفسير =====================
-
-    private Ayah _currentAyah;
-    private bool _isPickerUpdating = false;
-
-    private async void ShowTafsir(Ayah ayah)
-    {
-        _currentAyah = ayah;
-        TafsirOverlay.IsVisible  = true;
-
-        // تعيين قيمة الـ Picker المخزنة مسبقاً دون إطلاق الحدث بشكل متكرر
-        _isPickerUpdating = true;
-        string savedEdition = Preferences.Default.Get("Tafsir_SelectedEdition", "ar.jalalayn");
-        EditionPicker.SelectedIndex = GetIndexFromEditionId(savedEdition);
-        TafsirTitleLabel.Text = EditionPicker.SelectedItem?.ToString() ?? "تفسير الجلالين";
-        _isPickerUpdating = false;
-
-        TafsirLoader.IsRunning   = true;
-        TafsirLoader.IsVisible   = true;
-        TafsirBodyLabel.Text     = "";
-
-        TafsirAyahTitle.Text = $"سورة {ayah.Surah?.Name ?? ""} — الآية {ayah.NumberInSurah}";
-        TafsirAyahText.Text  = ayah.Text;
-
-        string result = await _quranApiService.GetAyahTranslationOrTafsirAsync(ayah.Number, savedEdition);
-
-        TafsirLoader.IsRunning = false;
-        TafsirLoader.IsVisible = false;
-        TafsirBodyLabel.Text   = result;
-    }
-
-    private async void OnEditionPickerChanged(object sender, EventArgs e)
-    {
-        if (_isPickerUpdating || _currentAyah == null) return;
-
-        int selectedIndex = EditionPicker.SelectedIndex;
-        if (selectedIndex < 0) return;
-
-        string editionId = GetEditionIdFromIndex(selectedIndex);
-        Preferences.Default.Set("Tafsir_SelectedEdition", editionId);
-        TafsirTitleLabel.Text = EditionPicker.SelectedItem?.ToString() ?? "تفسير الجلالين";
-
+        // جلب نص التفسير
         TafsirLoader.IsRunning = true;
         TafsirLoader.IsVisible = true;
-        TafsirBodyLabel.Text = "";
+        TafsirContentLabel.Text = "";
 
-        string result = await _quranApiService.GetAyahTranslationOrTafsirAsync(_currentAyah.Number, editionId);
-
-        TafsirLoader.IsRunning = false;
-        TafsirLoader.IsVisible = false;
-        TafsirBodyLabel.Text = result;
-    }
-
-    private string GetEditionIdFromIndex(int index)
-    {
-        return index switch
+        try
         {
-            1 => "ar.muyassar",
-            2 => "en.sahih",
-            3 => "fr.hamidullah",
-            4 => "ur.jandagarhi",
-            0 => "ar.jalalayn",
-            _ => "ar.jalalayn"
-        };
-    }
-
-    private int GetIndexFromEditionId(string editionId)
-    {
-        return editionId switch
-        {
-            "ar.muyassar" => 1,
-            "en.sahih" => 2,
-            "fr.hamidullah" => 3,
-            "ur.jandagarhi" => 4,
-            "ar.jalalayn" => 0,
-            _ => 0
-        };
-    }
-
-    private void OnCloseTafsir(object sender, EventArgs e)
-        => TafsirOverlay.IsVisible = false;
-
-    private void OnTafsirOverlayTapped(object sender, TappedEventArgs e)
-        => TafsirOverlay.IsVisible = false;
-
-    // يمنع إغلاق اللوحة عند النقر على محتواها
-    private void OnTafsirPanelTapped(object sender, TappedEventArgs e)
-    {
-        // لا شيء - يمنع الحدث من الوصول إلى TafsirOverlay
-    }
-
-    // ===================== تحديث عناصر التنقل =====================
-
-    private void UpdateNavUI()
-    {
-        PageEntry.Text         = _currentPage.ToString();
-        PageCounterLabel.Text  = $"{_currentPage} / 604";
-        PrevButton.IsEnabled   = _currentPage > 1;
-        NextButton.IsEnabled   = _currentPage < 604;
-        
-        int savedBookmark = Preferences.Default.Get(BookmarkPageKey, 0);
-        BookmarkIconLabel.Opacity = (savedBookmark == _currentPage) ? 1.0 : 0.5;
-
-        // حفظ مكان التوقف تلقائياً
-        Preferences.Default.Set(LastReadPageKey, _currentPage);
-
-        // Track achievement
-        if (!_readPagesToday.Contains(_currentPage))
-        {
-            _readPagesToday.Add(_currentPage);
-            _achievementsService.AddQuranPage();
+            string result = await _quranApiService.GetAyahTranslationOrTafsirAsync(ayah.Number, _currentTafsirEdition);
+            TafsirContentLabel.Text = result;
         }
-
-        // التحقق من إنجاز الورد اليومي للختمة
-        CheckKhatmahProgress();
+        catch (Exception ex)
+        {
+            TafsirContentLabel.Text = "تعذر تحميل التفسير: " + ex.Message;
+        }
+        finally
+        {
+            TafsirLoader.IsRunning = false;
+            TafsirLoader.IsVisible = false;
+        }
     }
 
-    private async void CheckKhatmahProgress()
+    private void OnTafsirEditionChanged(object sender, EventArgs e)
     {
-        bool isKhatmahActive = Preferences.Default.Get("Khatmah_PlanActive", false);
-        if (isKhatmahActive)
+        int index = TafsirEditionPicker.SelectedIndex;
+        if (index < 0) return;
+
+        _currentTafsirEdition = GetEditionIdFromIndex(index);
+        Preferences.Default.Set("Tafsir_SelectedEdition", _currentTafsirEdition);
+
+        if (_selectedAyahForTafsir != null)
         {
-            int durationDays = Preferences.Default.Get("Khatmah_PlanDuration", 30);
-            DateTime startDate = Preferences.Default.Get("Khatmah_PlanStartDate", DateTime.Now.Date);
-            int startPage = Preferences.Default.Get("Khatmah_PlanStartPage", 1);
-            int endPage = Preferences.Default.Get("Khatmah_PlanEndPage", 604);
-
-            int totalPages = endPage - startPage + 1;
-            int daysPassed = (DateTime.Now.Date - startDate.Date).Days;
-            if (daysPassed < 0) daysPassed = 0;
-
-            int totalPagesPerDay = (int)Math.Ceiling((double)totalPages / durationDays);
-            int expectedPageToBeAt = Math.Min(endPage, startPage - 1 + (daysPassed + 1) * totalPagesPerDay);
-
-            if (_currentPage >= expectedPageToBeAt)
+            var activeBtn = AyahChipsLayout.Children.OfType<Button>().FirstOrDefault(b => b.BindingContext == _selectedAyahForTafsir);
+            if (activeBtn != null)
             {
-                string lastGoalDate = Preferences.Default.Get("Khatmah_LastGoalReachedDate", "");
-                string todayStr = DateTime.Now.Date.ToString("yyyyMMdd");
-                
-                if (lastGoalDate != todayStr)
-                {
-                    Preferences.Default.Set("Khatmah_LastGoalReachedDate", todayStr);
-                    await DisplayAlert("تهانينا 🌟", "لقد أتممت وردك اليومي من الختمة بنجاح! تقبل الله طاعتك.", "الحمد لله");
-                }
+                SelectAyahForTafsir(_selectedAyahForTafsir, activeBtn);
             }
         }
     }
 
-    // ===================== الإعدادات والمظهر =====================
-
-    private async void OnThemeIconTapped(object sender, EventArgs e)
+    private string GetEditionIdFromIndex(int index) => index switch
     {
-        string currentTheme = Preferences.Default.Get("Mushaf_ReaderTheme", "sepia");
-        string title = "اختر مظهر المصحف:";
-        
-        string themeSepia = "📜 كلاسيكي (Sepia)";
-        string themeDark = "🌙 مظلم (Dark)";
-        string themeLight = "☀️ حديث (Light)";
+        0 => "ar.muyassar",
+        1 => "ar.jalalayn",
+        2 => "en.sahih",
+        3 => "fr.hamidullah",
+        4 => "ur.jandagarhi",
+        _ => "ar.muyassar"
+    };
 
-        string action = await DisplayActionSheet(title, "إلغاء", null, themeSepia, themeDark, themeLight);
+    private int GetEditionIndex(string id) => id switch
+    {
+        "ar.muyassar" => 0,
+        "ar.jalalayn" => 1,
+        "en.sahih" => 2,
+        "fr.hamidullah" => 3,
+        "ur.jandagarhi" => 4,
+        _ => 0
+    };
 
-        if (action == themeSepia)
+    private async void OnPlaySingleAyahClicked(object sender, EventArgs e)
+    {
+        if (_selectedAyahForTafsir == null) return;
+
+        try
         {
-            ApplyReaderTheme("sepia");
+            string reciterId = Preferences.Default.Get("SelectedReciterId", "ar.alafasy");
+            string audioUrl = _selectedAyahForTafsir.Audio;
+            if (string.IsNullOrEmpty(audioUrl))
+            {
+                audioUrl = $"https://cdn.islamic.network/quran/audio/128/{reciterId}/{_selectedAyahForTafsir.Number}.mp3";
+            }
+
+            using var httpClient = new HttpClient();
+            var audioBytes = await httpClient.GetByteArrayAsync(audioUrl);
+            using var stream = new MemoryStream(audioBytes);
+
+            _audioPlayer?.Stop();
+            _audioPlayer?.Dispose();
+            _audioPlayer = _audioManager.CreatePlayer(stream);
+            _audioPlayer.Play();
         }
-        else if (action == themeDark)
+        catch (Exception ex)
         {
-            ApplyReaderTheme("dark");
-        }
-        else if (action == themeLight)
-        {
-            ApplyReaderTheme("light");
+            await DisplayAlert("تنبيه", "تعذر تشغيل تلاوة الآية: " + ex.Message, "حسناً");
         }
     }
 
-    private void ApplyReaderTheme(string theme)
+    private async void OnCopyTafsirClicked(object sender, EventArgs e)
     {
-        Preferences.Default.Set("Mushaf_ReaderTheme", theme);
+        if (_selectedAyahForTafsir == null) return;
 
-        switch (theme)
+        string copyText = $"﴿ {_selectedAyahForTafsir.Text} ﴾ [{SelectedAyahHeaderLabel.Text}]\n\nالتفسير:\n{TafsirContentLabel.Text}";
+        await Clipboard.Default.SetTextAsync(copyText);
+        await DisplayAlert("تم النسخ", "تم نسخ نص الآية مع تفسيرها إلى الحافظة بنجاح.", "حسناً");
+    }
+
+    private void OnCloseTafsirOverlay(object sender, EventArgs e)
+    {
+        TafsirOverlay.IsVisible = false;
+    }
+
+    private void OnTafsirPanelTapped(object sender, TappedEventArgs e)
+    {
+        // منع إغلاق اللوحة عند النقر على محتواها
+    }
+
+    // ==================== التلاوة الصوتية للصفحة ====================
+
+    private async void OnAudioPlayTapped(object sender, TappedEventArgs e)
+    {
+        if (_isPlayingAudio)
         {
-            case "dark":
-                Resources["ReaderPageBg"] = Color.FromArgb("#121212");
-                Resources["ReaderAyahBg"] = Color.FromArgb("#1E1E1E");
-                Resources["ReaderAyahBorder"] = Color.FromArgb("#2E2E2E");
-                Resources["ReaderAyahText"] = Color.FromArgb("#E0E0E0");
-                Resources["ReaderBismillahText"] = Color.FromArgb("#4CAF50");
-                Resources["ReaderHeaderBg"] = Color.FromArgb("#1E1E1E");
-                Resources["ReaderFooterBg"] = Color.FromArgb("#1E1E1E");
-                Resources["ReaderModeBarBg"] = Color.FromArgb("#1A1A1A");
-                break;
-            case "light":
-                Resources["ReaderPageBg"] = Color.FromArgb("#FFFFFF");
-                Resources["ReaderAyahBg"] = Color.FromArgb("#FFFFFF");
-                Resources["ReaderAyahBorder"] = Color.FromArgb("#E0E0E0");
-                Resources["ReaderAyahText"] = Color.FromArgb("#222222");
-                Resources["ReaderBismillahText"] = Color.FromArgb("#2C6E2C");
-                Resources["ReaderHeaderBg"] = Color.FromArgb("#2C6E2C");
-                Resources["ReaderFooterBg"] = Color.FromArgb("#F5F5F5");
-                Resources["ReaderModeBarBg"] = Color.FromArgb("#EBEBEB");
-                break;
-            case "sepia":
-            default:
-                Resources["ReaderPageBg"] = Color.FromArgb("#F9F6F0");
-                Resources["ReaderAyahBg"] = Color.FromArgb("#FFFFFF");
-                Resources["ReaderAyahBorder"] = Color.FromArgb("#E0DDD5");
-                Resources["ReaderAyahText"] = Color.FromArgb("#1A3A1A");
-                Resources["ReaderBismillahText"] = Color.FromArgb("#2C6E2C");
-                Resources["ReaderHeaderBg"] = Color.FromArgb("#2C6E2C");
-                Resources["ReaderFooterBg"] = Color.FromArgb("#EDE8DC");
-                Resources["ReaderModeBarBg"] = Color.FromArgb("#EDE8DC");
-                break;
+            StopAudio();
+        }
+        else
+        {
+            await StartPageAudioAsync();
         }
     }
 
-    // ===================== اختيار القارئ =====================
-    
-    private async void OnReciterIconTapped(object sender, EventArgs e)
+    private async Task StartPageAudioAsync()
+    {
+        if (!_currentPageAyahs.Any())
+        {
+            await LoadPageAyahsAsync(_currentPage);
+        }
+
+        if (!_currentPageAyahs.Any())
+        {
+            await DisplayAlert("تنبيه", "تأكد من الاتصال بالإنترنت لبدء التلاوة الصوتية.", "حسناً");
+            return;
+        }
+
+        _isPlayingAudio = true;
+        AudioPlayIconLabel.Text = "⏸️";
+        _audioCts?.Cancel();
+        _audioCts = new CancellationTokenSource();
+        var token = _audioCts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            string reciterId = Preferences.Default.Get("SelectedReciterId", "ar.alafasy");
+            using var httpClient = new HttpClient();
+
+            for (int i = 0; i < _currentPageAyahs.Count; i++)
+            {
+                if (token.IsCancellationRequested || !_isPlayingAudio) break;
+
+                var ayah = _currentPageAyahs[i];
+                string audioUrl = ayah.Audio;
+                if (string.IsNullOrEmpty(audioUrl))
+                {
+                    audioUrl = $"https://cdn.islamic.network/quran/audio/128/{reciterId}/{ayah.Number}.mp3";
+                }
+
+                try
+                {
+                    var audioBytes = await httpClient.GetByteArrayAsync(audioUrl, token);
+                    if (token.IsCancellationRequested) break;
+
+                    var tcs = new TaskCompletionSource<bool>();
+
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        try
+                        {
+                            var stream = new MemoryStream(audioBytes);
+                            _audioPlayer?.Stop();
+                            _audioPlayer?.Dispose();
+                            _audioPlayer = _audioManager.CreatePlayer(stream);
+                            _audioPlayer.PlaybackEnded += (s, args) => tcs.TrySetResult(true);
+                            _audioPlayer.Play();
+                        }
+                        catch
+                        {
+                            tcs.TrySetResult(false);
+                        }
+                    });
+
+                    await tcs.Task;
+                }
+                catch
+                {
+                    break;
+                }
+            }
+
+            MainThread.BeginInvokeOnMainThread(() =>
+            {
+                StopAudio();
+            });
+        });
+    }
+
+    private void StopAudio()
+    {
+        _isPlayingAudio = false;
+        AudioPlayIconLabel.Text = "▶️";
+        _audioCts?.Cancel();
+        _audioPlayer?.Stop();
+        _audioPlayer?.Dispose();
+        _audioPlayer = null;
+    }
+
+    // ==================== اختيار القارئ ====================
+
+    private async void OnReciterTapped(object sender, EventArgs e)
     {
         var reciters = QuranReciter.GetPopularReciters();
         var options = reciters.Select(r => r.Name).ToArray();
-        
+
         string currentReciterId = Preferences.Default.Get("SelectedReciterId", "ar.alafasy");
         var currentReciter = reciters.FirstOrDefault(r => r.Id == currentReciterId);
-        
-        string title = $"القارئ الحالي: {currentReciter?.Name ?? "العفاسي"}";
+
+        string title = $"القارئ الحالي: {currentReciter?.Name ?? "مشاري العفاسي"}";
         string action = await DisplayActionSheet(title, "إلغاء", null, options);
-        
-        if (action != null && action != "إلغاء")
+
+        if (!string.IsNullOrEmpty(action) && action != "إلغاء")
         {
             var selected = reciters.FirstOrDefault(r => r.Name == action);
             if (selected != null && selected.Id != currentReciterId)
             {
                 Preferences.Default.Set("SelectedReciterId", selected.Id);
-                
-                // إعادة تحميل الصفحة الحالية لجلب روابط الصوت الجديدة لهذا القارئ
-                if (_isScrollMode) LoadScrollPage(_currentPage);
-                else {
-                    // مسح الكاش لصفحات الكاروسيل لإجبارها على إعادة التحميل بروابط الصوت الجديدة
-                    foreach(var p in _carouselPages) p.Ayahs = new List<Ayah>();
-                    await LoadCarouselPage(_currentPage);
-                }
-                
-                await DisplayAlert("تم تغيير القارئ", $"سيتم تشغيل التلاوات بصوت الشيخ {selected.Name}.", "حسناً");
+                StopAudio();
+                await DisplayAlert("تم التغيير", $"تم اختيار تلاوة الشيخ {selected.Name}.", "حسناً");
             }
         }
+    }
+
+    // ==================== الفواصل والعلامات المرجعية ====================
+
+    private class CustomBookmarkItem
+    {
+        public int Page { get; set; }
+        public string Title { get; set; } = string.Empty;
+        public string Note { get; set; } = string.Empty;
+        public string Date { get; set; } = string.Empty;
+    }
+
+    private List<CustomBookmarkItem> GetCustomBookmarks()
+    {
+        try
+        {
+            string json = Preferences.Default.Get("Mushaf_BookmarksJson", "[]");
+            return System.Text.Json.JsonSerializer.Deserialize<List<CustomBookmarkItem>>(json) ?? new();
+        }
+        catch { return new(); }
+    }
+
+    private void SaveCustomBookmarks(List<CustomBookmarkItem> list)
+    {
+        try
+        {
+            string json = System.Text.Json.JsonSerializer.Serialize(list);
+            Preferences.Default.Set("Mushaf_BookmarksJson", json);
+        }
+        catch { }
     }
 
     private async void OnBookmarkTapped(object sender, EventArgs e)
     {
         int savedBookmark = Preferences.Default.Get(BookmarkPageKey, 0);
+        var customList = GetCustomBookmarks();
 
-        if (savedBookmark == _currentPage)
-        {
-            Preferences.Default.Remove(BookmarkPageKey);
-            BookmarkIconLabel.Opacity = 0.5;
-            await DisplayAlert("العلامة المرجعية", "تم إزالة العلامة المرجعية من هذه الصفحة.", "حسناً");
-        }
-        else if (savedBookmark > 0)
-        {
-            string action = await DisplayActionSheet("العلامة المرجعية", "إلغاء", null, 
-                $"الذهاب للعلامة السابقة (صفحة {savedBookmark})", 
-                "حفظ هذه الصفحة كعلامة جديدة");
+        string action = await DisplayActionSheet("العلامات المرجعية والفواصل", "إلغاء", null,
+            savedBookmark > 0 ? $"🔖 الانتقال للفاصلة السريعة (صفحة {savedBookmark})" : $"🔖 تعيين صفحة {_currentPage} كفاصلة سريعة",
+            $"📝 حفظ صفحة {_currentPage} كفاصلة مخصصة بملاحظة",
+            $"📋 استعراض الفواصل المحفوظة ({customList.Count})",
+            savedBookmark == _currentPage ? "❌ إزالة الفاصلة السريعة من هذه الصفحة" : null);
 
-            if (action == $"الذهاب للعلامة السابقة (صفحة {savedBookmark})")
-            {
-                if (_isScrollMode) LoadScrollPage(savedBookmark);
-                else await GoToCarouselPage(savedBookmark);
-            }
-            else if (action == "حفظ هذه الصفحة كعلامة جديدة")
-            {
-                Preferences.Default.Set(BookmarkPageKey, _currentPage);
-                BookmarkIconLabel.Opacity = 1.0;
-                await DisplayAlert("تم", $"تم حفظ صفحة {_currentPage} كعلامة مرجعية جديدة.", "حسناً");
-            }
+        if (action != null && action.StartsWith("🔖 الانتقال للفاصلة السريعة"))
+        {
+            LoadPage(savedBookmark);
         }
-        else
+        else if (action != null && action.StartsWith("🔖 تعيين صفحة"))
         {
             Preferences.Default.Set(BookmarkPageKey, _currentPage);
-            BookmarkIconLabel.Opacity = 1.0;
-            await DisplayAlert("تم", $"تم حفظ صفحة {_currentPage} كعلامة مرجعية.", "حسناً");
+            BookmarkHeaderIcon.Opacity = 1.0;
+            await DisplayAlert("تم الحفظ", $"تم تعيين صفحة {_currentPage} كفاصلة سريعة بنجاح.", "حسناً");
         }
-    }
-
-    // ===================== وضع ملء الشاشة =====================
-
-    private void OnTapScreen(object sender, TappedEventArgs e)
-    {
-        _isFullscreen = !_isFullscreen;
-        UpdateFullscreenState();
-    }
-
-    private void UpdateFullscreenState()
-    {
-        HeaderUI.IsVisible  = !_isFullscreen;
-        ModeBarUI.IsVisible = !_isFullscreen;
-        FooterUI.IsVisible  = !_isFullscreen;
-
-        // إخفاء الـ Navigation Bar و TabBar الخاصين بـ Shell لمزيد من المساحة للآيات
-        Shell.SetNavBarIsVisible(this, !_isFullscreen);
-        Shell.SetTabBarIsVisible(this, !_isFullscreen);
-
-        // تغيير أيقونة الزر العائم
-        FullscreenBtnLabel.Text = _isFullscreen ? "⤡" : "⤢";
-    }
-
-    // ===================== التحرك التلقائي (Auto-Scroll) =====================
-
-    private IDispatcherTimer _autoScrollTimer;
-
-    private void OnAutoScrollClicked(object sender, EventArgs e)
-    {
-        if (_isAutoScrolling)
+        else if (action == $"📝 حفظ صفحة {_currentPage} كفاصلة مخصصة بملاحظة")
         {
-            StopAutoScroll();
-        }
-        else
-        {
-            StartAutoScroll();
-        }
-    }
-
-    private void StartAutoScroll()
-    {
-        if (!_isScrollMode)
-        {
-            DisplayAlert("تنبيه", "خاصية التحرك التلقائي متاحة في وضع التمرير فقط.", "حسناً");
-            return;
-        }
-
-        _isAutoScrolling = true;
-        AutoScrollBtn.Text = "⏹️";
-        SpeedControls.IsVisible = true;
-        
-        if (_autoScrollTimer == null)
-        {
-            _autoScrollTimer = Dispatcher.CreateTimer();
-            _autoScrollTimer.Interval = TimeSpan.FromMilliseconds(16); // ~60fps
-            _autoScrollTimer.Tick += (s, e) => RunAutoScrollTick();
-        }
-        _autoScrollTimer.Start();
-    }
-
-    private void StopAutoScroll()
-    {
-        _isAutoScrolling = false;
-        AutoScrollBtn.Text = "▶️";
-        SpeedControls.IsVisible = false;
-        _autoScrollTimer?.Stop();
-    }
-
-    private void OnSpeedClicked(object sender, EventArgs e)
-    {
-        if (sender is Button btn && int.TryParse(btn.CommandParameter?.ToString(), out int speed))
-        {
-            _scrollSpeed = speed;
-            
-            // تحديث مظهر الأزرار
-            foreach (var child in SpeedControls.Children)
+            string title = await DisplayPromptAsync("اسم الفاصلة", "أدخل اسماً للفاصلة (مثال: ورد الحفظ، ورد التدبر):", "متابعة", "إلغاء", initialValue: "ورد القراءة");
+            if (!string.IsNullOrWhiteSpace(title))
             {
-                if (child is Button b)
+                string note = await DisplayPromptAsync("ملاحظة", "أدخل ملاحظة أو فائدة حول الصفحة (اختياري):", "حفظ", "تخطي");
+                customList.Add(new CustomBookmarkItem
                 {
-                    b.BackgroundColor = (b.CommandParameter?.ToString() == speed.ToString()) 
-                        ? Color.FromArgb("#88FFFFFF") 
-                        : Color.FromArgb("#44FFFFFF");
+                    Page = _currentPage,
+                    Title = title.Trim(),
+                    Note = note?.Trim() ?? "",
+                    Date = DateTime.Now.ToString("yyyy-MM-dd")
+                });
+                SaveCustomBookmarks(customList);
+                BookmarkHeaderIcon.Opacity = 1.0;
+                await DisplayAlert("تم", $"تمت إضافة فاصلة '{title}' لصفحة {_currentPage}.", "حسناً");
+            }
+        }
+        else if (action != null && action.StartsWith("📋 استعراض الفواصل المحفوظة"))
+        {
+            if (customList.Count == 0)
+            {
+                await DisplayAlert("الفواصل المحفوظة", "لا توجد فواصل مخصصة محفوظة حالياً.", "حسناً");
+                return;
+            }
+
+            var options = customList.Select(b => $"صفحة {b.Page} - {b.Title} ({b.Date})").ToArray();
+            string selected = await DisplayActionSheet("اختر فاصلة للانتقال إليها:", "إلغاء", null, options);
+            if (selected != null && selected != "إلغاء")
+            {
+                int idx = Array.IndexOf(options, selected);
+                if (idx >= 0 && idx < customList.Count)
+                {
+                    var chosen = customList[idx];
+                    string subAction = await DisplayActionSheet($"فاصلة: {chosen.Title}", "إلغاء", "حذف هذه الفاصلة", $"الانتقال لصفحة {chosen.Page}");
+                    if (subAction == $"الانتقال لصفحة {chosen.Page}")
+                    {
+                        LoadPage(chosen.Page);
+                    }
+                    else if (subAction == "حذف هذه الفاصلة")
+                    {
+                        customList.RemoveAt(idx);
+                        SaveCustomBookmarks(customList);
+                        await DisplayAlert("تم", "تم حذف الفاصلة.", "حسناً");
+                    }
                 }
             }
         }
+        else if (action == "❌ إزالة الفاصلة السريعة من هذه الصفحة")
+        {
+            Preferences.Default.Remove(BookmarkPageKey);
+            BookmarkHeaderIcon.Opacity = 0.5;
+            await DisplayAlert("تم", "تمت إزالة الفاصلة السريعة.", "حسناً");
+        }
     }
 
-    private void RunAutoScrollTick()
+    // ==================== الفهرس (السور والأجزاء) ====================
+
+    private void InitIndexData()
     {
-        if (!_isAutoScrolling || !_isScrollMode) 
+        _allSurahsList.Clear();
+        foreach (var s in MushafPageImageService.AllSurahs)
         {
-            _autoScrollTimer?.Stop();
-            return;
+            _allSurahsList.Add(new SurahIndexModel
+            {
+                SurahNumber = s.SurahNumber,
+                SurahName = s.SurahName,
+                RevelationType = s.RevelationType,
+                NumberOfAyahs = s.NumberOfAyahs,
+                StartPage = s.StartPage
+            });
         }
 
-        double scrollStep = _scrollSpeed * 1.5; // سرعة سلسة
-        double currentY = AyahsScrollView.ScrollY;
-        double maxY = AyahsScrollView.ContentSize.Height - AyahsScrollView.Height;
-
-        if (maxY > 0 && currentY >= maxY - 5)
+        _allJuzsList.Clear();
+        for (int i = 1; i <= 30; i++)
         {
-            _autoScrollTimer.Stop();
-            if (_currentPage < 604)
+            var pInfo = _pageImageService.GetPageInfo(GetJuzStartPage(i));
+            _allJuzsList.Add(new JuzIndexModel
             {
-                LoadScrollPage(_currentPage + 1);
-                // الانتظار قليلاً ثم إكمال النزول في الصفحة التالية
-                Dispatcher.StartTimer(TimeSpan.FromSeconds(2), () => 
-                { 
-                    if (_isAutoScrolling) _autoScrollTimer.Start(); 
-                    return false; 
-                });
-            }
-            else
-            {
-                StopAutoScroll();
-            }
-            return;
+                JuzNumber = i,
+                JuzName = $"الجزء {GetArabicJuzName(i)}",
+                StartPage = GetJuzStartPage(i)
+            });
         }
-
-        // التحريك السلس
-        AyahsScrollView.ScrollToAsync(0, currentY + scrollStep, false);
     }
 
-    // ===================== زر الرجوع (الهاتف) =====================
+    private static int GetJuzStartPage(int juz) => juz switch
+    {
+        1 => 1, 2 => 22, 3 => 42, 4 => 62, 5 => 82, 6 => 102, 7 => 121, 8 => 142,
+        9 => 162, 10 => 182, 11 => 201, 12 => 222, 13 => 242, 14 => 262, 15 => 282,
+        16 => 302, 17 => 322, 18 => 342, 19 => 362, 20 => 382, 21 => 402, 22 => 422,
+        23 => 442, 24 => 462, 25 => 482, 26 => 502, 27 => 522, 28 => 542, 29 => 562,
+        30 => 582, _ => 1
+    };
+
+    private static string GetArabicJuzName(int index)
+    {
+        string[] names = {
+            "الأول", "الثاني", "الثالث", "الرابع", "الخامس",
+            "السادس", "السابع", "الثامن", "التاسع", "العاشر",
+            "الحادي عشر", "الثاني عشر", "الثالث عشر", "الرابع عشر", "الخامس عشر",
+            "السادس عشر", "السابع عشر", "الثامن عشر", "التاسع عشر", "العشرون",
+            "الحادي والعشرون", "الثاني والعشرون", "الثالث والعشرون", "الرابع والعشرون", "الخامس والعشرون",
+            "السادس والعشرون", "السابع والعشرون", "الثامن والعشرون", "التاسع والعشرون", "الثلاثون"
+        };
+        if (index >= 1 && index <= 30) return names[index - 1];
+        return index.ToString();
+    }
+
+    private void OnIndexTapped(object sender, EventArgs e)
+    {
+        IndexOverlay.IsVisible = true;
+        SurahsCollectionView.ItemsSource = _allSurahsList;
+        JuzsCollectionView.ItemsSource = _allJuzsList;
+        SurahSearchBar.Text = "";
+    }
+
+    private void OnSurahSearchTextChanged(object sender, TextChangedEventArgs e)
+    {
+        string query = e.NewTextValue?.Trim() ?? "";
+        if (string.IsNullOrEmpty(query))
+        {
+            SurahsCollectionView.ItemsSource = _allSurahsList;
+        }
+        else
+        {
+            SurahsCollectionView.ItemsSource = _allSurahsList
+                .Where(s => s.SurahName.Contains(query, StringComparison.OrdinalIgnoreCase))
+                .ToList();
+        }
+    }
+
+    private void OnSurahsTabClicked(object sender, EventArgs e)
+    {
+        SurahsTabBtn.BackgroundColor = Color.FromArgb("#1E6B37");
+        SurahsTabBtn.TextColor = Colors.White;
+        JuzsTabBtn.BackgroundColor = Color.FromArgb("#E0E0E0");
+        JuzsTabBtn.TextColor = Color.FromArgb("#333333");
+
+        SurahsCollectionView.IsVisible = true;
+        JuzsCollectionView.IsVisible = false;
+    }
+
+    private void OnJuzsTabClicked(object sender, EventArgs e)
+    {
+        JuzsTabBtn.BackgroundColor = Color.FromArgb("#1E6B37");
+        JuzsTabBtn.TextColor = Colors.White;
+        SurahsTabBtn.BackgroundColor = Color.FromArgb("#E0E0E0");
+        SurahsTabBtn.TextColor = Color.FromArgb("#333333");
+
+        SurahsCollectionView.IsVisible = false;
+        JuzsCollectionView.IsVisible = true;
+    }
+
+    private void OnSurahItemTapped(object sender, TappedEventArgs e)
+    {
+        if (e.Parameter is SurahIndexModel surah)
+        {
+            IndexOverlay.IsVisible = false;
+            LoadPage(surah.StartPage);
+        }
+    }
+
+    private void OnJuzItemTapped(object sender, TappedEventArgs e)
+    {
+        if (e.Parameter is JuzIndexModel juz)
+        {
+            IndexOverlay.IsVisible = false;
+            LoadPage(juz.StartPage);
+        }
+    }
+
+    private void OnCloseIndexOverlay(object sender, EventArgs e)
+    {
+        IndexOverlay.IsVisible = false;
+    }
+
+    // ==================== الانتقال السريع لصفحة ====================
+
+    private void OnPageBadgeTapped(object sender, TappedEventArgs e)
+    {
+        ShowJumpDialog();
+    }
+
+    private async void OnSearchTapped(object sender, TappedEventArgs e)
+    {
+        string action = await DisplayActionSheet("البحث والانتقال في المصحف", "إلغاء", null,
+            "🔢 الانتقال المباشر برقم الصفحة (1-604)",
+            "🔍 البحث عن آية أو كلمة في القرآن",
+            "📑 فهرس السور والأجزاء");
+
+        if (action == "🔢 الانتقال المباشر برقم الصفحة (1-604)")
+        {
+            ShowJumpDialog();
+        }
+        else if (action == "🔍 البحث عن آية أو كلمة في القرآن")
+        {
+            string keyword = await DisplayPromptAsync("بحث في القرآن", "أدخل كلمة أو جزءاً من الآية للبحث:", "بحث", "إلغاء");
+            if (!string.IsNullOrWhiteSpace(keyword))
+            {
+                var results = await _quranApiService.SearchAyahsAsync(keyword);
+                if (results != null && results.Any())
+                {
+                    var options = results.Take(15).Select(a => $"({a.Surah?.Name ?? ("سورة " + a.SurahNumber)} - آية {a.NumberInSurah} - ص {a.Page}): {TruncateText(a.Text, 45)}").ToArray();
+                    string picked = await DisplayActionSheet($"نتائج البحث ({results.Count}):", "إلغاء", null, options);
+                    if (picked != null && picked != "إلغاء")
+                    {
+                        int index = Array.IndexOf(options, picked);
+                        if (index >= 0 && index < results.Count)
+                        {
+                            LoadPage(results[index].Page);
+                        }
+                    }
+                }
+                else
+                {
+                    await DisplayAlert("نتائج البحث", "لم يتم العثور على آيات مطابقة. تأكد من مزامنة نصوص المصحف أوفلاين من شاشة السور.", "حسناً");
+                }
+            }
+        }
+        else if (action == "📑 فهرس السور والأجزاء")
+        {
+            IndexOverlay.IsVisible = true;
+        }
+    }
+
+    private static string TruncateText(string text, int maxLen)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+        return text.Length <= maxLen ? text : text.Substring(0, maxLen) + "...";
+    }
+
+    private void ShowJumpDialog()
+    {
+        JumpPageEntry.Text = _currentPage.ToString();
+        JumpDialogOverlay.IsVisible = true;
+        JumpPageEntry.Focus();
+    }
+
+    private void OnConfirmJumpClicked(object sender, EventArgs e)
+    {
+        if (int.TryParse(JumpPageEntry.Text, out int page) && page >= 1 && page <= 604)
+        {
+            JumpDialogOverlay.IsVisible = false;
+            LoadPage(page);
+        }
+        else
+        {
+            DisplayAlert("تنبيه", "يرجى إدخال رقم صفحة صحيح بين 1 و 604.", "حسناً");
+        }
+    }
+
+    private void OnCloseJumpDialog(object sender, EventArgs e)
+    {
+        JumpDialogOverlay.IsVisible = false;
+    }
+
+    // ==================== متابعة خطة الختمة ====================
+
+    protected override void OnAppearing()
+    {
+        base.OnAppearing();
+        UpdateKhatmahBanner();
+    }
+
+    private void UpdateKhatmahBanner()
+    {
+        if (KhatmahBannerUI == null || KhatmahBannerLabel == null || KhatmahBannerIcon == null)
+            return;
+
+        var snapshot = KhatmahProgressHelper.GetSnapshot();
+        _isKhatmahBannerActive = snapshot.IsActive;
+
+        if (!snapshot.IsActive)
+        {
+            KhatmahBannerUI.IsVisible = false;
+            return;
+        }
+
+        Color accent = Color.FromArgb("#5EB670");
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(snapshot.ColorHex))
+                accent = Color.FromArgb(snapshot.ColorHex);
+        }
+        catch { }
+
+        KhatmahBannerUI.Stroke = new SolidColorBrush(accent);
+        KhatmahBannerIcon.TextColor = accent;
+        KhatmahBannerUI.BackgroundColor = _isNightMode ? Color.FromArgb("#1E1E1E") : Color.FromArgb("#FFFFFF");
+        KhatmahBannerLabel.TextColor = _isNightMode ? Color.FromArgb("#E0E0E0") : Color.FromArgb("#1A1A1A");
+
+        if (snapshot.IsCompleted)
+        {
+            KhatmahBannerLabel.Text = $"🎉 أتممت {snapshot.PlanName}";
+        }
+        else if (_currentPage >= snapshot.ExpectedPageToday)
+        {
+            KhatmahBannerLabel.Text = $"✅ أتممت ورد اليوم (ص {_currentPage} / {snapshot.ExpectedPageToday})";
+        }
+        else
+        {
+            int remaining = snapshot.ExpectedPageToday - _currentPage;
+            KhatmahBannerLabel.Text = $"ورد اليوم: ص {_currentPage} من {snapshot.ExpectedPageToday} (متبقي {remaining})";
+        }
+
+        KhatmahBannerUI.IsVisible = _areToolbarsVisible;
+    }
+
+    private async void OnKhatmahBannerTapped(object sender, TappedEventArgs e)
+    {
+        await Shell.Current.GoToAsync("//KhatmahPage");
+    }
+
+    private async void CheckKhatmahProgress()
+    {
+        try
+        {
+            UpdateKhatmahBanner();
+
+            var snapshot = KhatmahProgressHelper.GetSnapshot();
+            if (!snapshot.IsActive || snapshot.IsCompleted)
+                return;
+
+            if (_currentPage >= snapshot.ExpectedPageToday)
+            {
+                string lastGoalDate = Preferences.Default.Get(KhatmahProgressHelper.LastGoalReachedDateKey, "");
+                string todayStr = DateTime.Now.Date.ToString("yyyyMMdd");
+
+                if (lastGoalDate != todayStr)
+                {
+                    Preferences.Default.Set(KhatmahProgressHelper.LastGoalReachedDateKey, todayStr);
+
+                    if (_currentPage >= snapshot.EndPage)
+                    {
+                        bool finished = await DisplayAlert(
+                            "تهانينا 🌟",
+                            "لقد وصلت إلى آخر صفحة في ختمتك! هل أتممت قراءتها؟",
+                            "نعم، أتممت الختمة",
+                            "ليس بعد");
+
+                        if (finished)
+                        {
+                            KhatmahProgressHelper.MarkCompleted();
+                            UpdateKhatmahBanner();
+                        }
+                    }
+                    else
+                    {
+                        await DisplayAlert("تهانينا 🌟", "لقد أتممت وردك اليومي من الختمة بنجاح! تقبل الله طاعتك.", "الحمد لله");
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Ignore khatmah calculation errors
+        }
+    }
+
+    // ==================== إدارة دورة الحياة والرجوع ====================
+
+    private void OnFlyoutMenuTapped(object sender, TappedEventArgs e)
+    {
+        // فتح القائمة الجانبية للتطبيق (AppShell Flyout)
+        Shell.Current.FlyoutIsPresented = true;
+    }
+
+    private async void OnHomeTapped(object sender, TappedEventArgs e)
+    {
+        // الرجوع للصفحة الرئيسية (الأذكار)
+        await Shell.Current.GoToAsync("//AthkarPage");
+    }
+
+    private async void OnAutoScrollModeTapped(object? sender, TappedEventArgs e)
+    {
+        try
+        {
+            StopAudio();
+            int surahNumber = 1;
+            var surahMatch = MushafPageImageService.AllSurahs
+                .Where(s => s.StartPage <= _currentPage)
+                .OrderByDescending(s => s.StartPage)
+                .FirstOrDefault();
+
+            if (surahMatch.SurahNumber > 0)
+            {
+                surahNumber = surahMatch.SurahNumber;
+            }
+
+            await Shell.Current.GoToAsync($"{nameof(QuranUthmaniPage)}?SurahNumber={surahNumber}&PageNumber={_currentPage}");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert("تنبيه", "تعذر الانتقال للقراءة التلقائية: " + ex.Message, "حسناً");
+        }
+    }
+
+    protected override void OnDisappearing()
+    {
+        base.OnDisappearing();
+        StopAudio();
+    }
 
     protected override bool OnBackButtonPressed()
     {
-        // 1. إذا كانت لوحة التفسير مفتوحة، نغلقها فقط ولا نغلق التطبيق
+        // 1. إذا كانت أي نافذة منبثقة مفتوحة، نغلقها أولاً
         if (TafsirOverlay.IsVisible)
         {
             TafsirOverlay.IsVisible = false;
             return true;
         }
-
-        // 2. إذا كان وضع ملء الشاشة مفعلاً، نخرج منه أولاً
-        if (_isFullscreen)
+        if (IndexOverlay.IsVisible)
         {
-            _isFullscreen = false;
-            UpdateFullscreenState();
+            IndexOverlay.IsVisible = false;
+            return true;
+        }
+        if (JumpDialogOverlay.IsVisible)
+        {
+            JumpDialogOverlay.IsVisible = false;
             return true;
         }
 
-        // 3. خلاف ذلك، تنفيذ الرجوع الافتراضي المعتاد
-        return base.OnBackButtonPressed();
+        // 2. إذا كانت الأشرطة مخفية (ملء الشاشة)، نظهرها أولاً
+        if (!_areToolbarsVisible)
+        {
+            ToggleToolbars();
+            return true;
+        }
+
+        // 3. إذا كان هناك صفحات في مسار التنقل نرجع للخلف
+        if (Navigation.NavigationStack.Count > 1)
+        {
+            Navigation.PopAsync();
+            return true;
+        }
+
+        // 4. الرجوع للصفحة الرئيسية في AppShell بدلاً من إغلاق التطبيق
+        MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            await Shell.Current.GoToAsync("//AthkarPage");
+        });
+        return true;
     }
 }

@@ -20,7 +20,7 @@
             <Frame BackgroundColor="White" CornerRadius="15" Padding="20" HasShadow="True" BorderColor="Transparent">
                 <VerticalStackLayout Spacing="15">
                     
-                    <Label Text="يولي تطبيق &quot;أذكار&quot; اهتماماً كبيراً لخصوصيتك. نحن لا نقوم بجمع، تخزين، أو مشاركة أي من بياناتك الشخصية مع أي أطراف خارجية." 
+                    <Label Text="يولي تطبيق &quot;أذكار&quot; اهتماماً فائقاً لخصوصيتك وأمان بياناتك. التطبيق مصمم ليعمل بأعلى درجات الخصوصية، ونوضح أدناه بوضوح كيفية استخدام الأذونات والخدمات السحابية:" 
                            FontSize="15" 
                            TextColor="#333333" 
                            LineBreakMode="WordWrap"/>
@@ -36,6 +36,10 @@
                     <Label Text="نحتاج إذن الموقع لحساب أوقات الصلاة بدقة بناءً على مدينتك واتجاه القبلة. تتم هذه العملية محلياً على جهازك ولا نقوم برفع أو تتبع موقعك." 
                            FontSize="14" TextColor="#555555" LineBreakMode="WordWrap"/>
 
+                    <Label Text="🎙️ الميكروفون (Microphone):" FontAttributes="Bold" TextColor="#143214" FontSize="15"/>
+                    <Label Text="يُطلب إذن الميكروفون حصرياً عند استخدام ميزة «المصحف المعلم» للتعرف الصوتي اللحظي على تلاوتك وتصحيحها. تتم معالجة الصوت لحظياً ولا يتم تخزين أي تسجيلات صوتية شخصية على خوادم خارجية ولا تُشارك مع أي طرف ثالث." 
+                           FontSize="14" TextColor="#555555" LineBreakMode="WordWrap"/>
+
                     <Label Text="📷 الكاميرا (Camera):" FontAttributes="Bold" TextColor="#143214" FontSize="15"/>
                     <Label Text="نحتاج إذن الكاميرا فقط لتشغيل ميزة الواقع المعزز (AR Qibla) لمساعدتك في تحديد القبلة. لا نقوم بالتقاط صور ولا نرسل أي بيانات بصرية خارج جهازك." 
                            FontSize="14" TextColor="#555555" LineBreakMode="WordWrap"/>
@@ -44,8 +48,8 @@
                     <Label Text="تُستخدم هذه الصلاحيات لتنبيهك عبر الأذان والأذكار في أوقاتها الصحيحة حتى وإن كان التطبيق مغلقاً. العمليات تتم بأمان واستهلاك مثالي للبطارية." 
                            FontSize="14" TextColor="#555555" LineBreakMode="WordWrap"/>
 
-                    <Label Text="🌐 الاتصال بالإنترنت (Internet):" FontAttributes="Bold" TextColor="#143214" FontSize="15"/>
-                    <Label Text="لتحميل بيانات الآيات (التفسير والملفات الصوتية) عند الطلب، ولا تُستخدم في إرسال أي بيانات شخصية." 
+                    <Label Text="🌐 الاتصال بالإنترنت والمزامنة السحابية (Internet &amp; Cloud Sync):" FontAttributes="Bold" TextColor="#143214" FontSize="15"/>
+                    <Label Text="يُستخدم الاتصال بالإنترنت لتحميل التلاوات والتفاسير. كما يُستخدم في ميزتي «المقرأة الجماعية» و«الختمة المشتركة» عبر Firebase لمزامنة الاسم المستعار ورقم الجزء المنجز بين المشاركين في الجلسة فقط دون جمع بيانات تعريفية." 
                            FontSize="14" TextColor="#555555" LineBreakMode="WordWrap"/>
 
                 </VerticalStackLayout>

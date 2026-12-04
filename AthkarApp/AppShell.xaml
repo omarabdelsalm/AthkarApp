@@ -14,11 +14,11 @@
         <ShellContent ContentTemplate="{DataTemplate views:PrayerPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="المسبحة" Icon="athkar_tab_icon">
+    <FlyoutItem Title="المسبحة" Icon="athkars_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:TasbeehPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="الإنجازات" Icon="athkar_tab_icon">
+    <FlyoutItem Title="الإنجازات" Icon="athkare_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:AchievementsPage}"/>
     </FlyoutItem>
 
@@ -27,40 +27,40 @@
     </FlyoutItem>
 
 
-    <FlyoutItem Title="الختمة" Icon="quran_tab_icon">
-        <ShellContent ContentTemplate="{DataTemplate views:KhatmahPage}"/>
+    <FlyoutItem Title="الختمة" Icon="quranmk_tab_icon.png">
+        <ShellContent Route="KhatmahPage" ContentTemplate="{DataTemplate views:KhatmahPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="الختمة المشتركة" Icon="quran_tab_icon">
+    <FlyoutItem Title="الختمة المشتركة" Icon="qurangh_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:SharedKhatmahListPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="المقرأة الحية" Icon="quran_tab_icon">
+    <FlyoutItem Title="المقرأة الحية" Icon="quranmk_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:MaqraaListPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="السيرة" Icon="athkar_tab_icon">
+    <FlyoutItem Title="السيرة" Icon="athkarn_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:SiraPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="الفقه" Icon="athkar_tab_icon">
+    <FlyoutItem Title="الفقه" Icon="athkarf_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:FiqhPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="قصص الأنبياء" Icon="athkar_tab_icon">
+    <FlyoutItem Title="قصص الأنبياء" Icon="athkark_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:ProphetsPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="الأحاديث" Icon="athkar_tab_icon">
+    <FlyoutItem Title="الأحاديث" Icon="athkara_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:HadithPage}"/>
     </FlyoutItem>
 
-    <FlyoutItem Title="الفهرس" Icon="quran_tab_icon">
+    <FlyoutItem Title="المصحف المعلم " Icon="quranm_tab_icon">
         <ShellContent ContentTemplate="{DataTemplate views:QuranPage}"/>
     </FlyoutItem>
 
-    <MenuItem Text="دليل الاستخدام" IconImageSource="athkar_tab_icon" Clicked="OnUserGuideClicked"/>
-    <MenuItem Text="الإعدادات" IconImageSource="settings_icon" Clicked="OnSettingsClicked"/>
+    <MenuItem Text="دليل الاستخدام" IconImageSource="athkard_tab_icon" Clicked="OnUserGuideClicked"/>
+    <MenuItem Text="الإعدادات" IconImageSource="settings_icon_premium" Clicked="OnSettingsClicked"/>
     <MenuItem Text="سياسة الخصوصية" IconImageSource="quran_tab_icon" Clicked="OnPrivacyPolicyClicked"/>
 
 </Shell>

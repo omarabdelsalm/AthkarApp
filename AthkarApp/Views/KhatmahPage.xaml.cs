@@ -6,26 +6,64 @@ using CommunityToolkit.Maui.Views;
 
 namespace AthkarApp.Views;
 
+public class KhatmahProgressDrawable : IDrawable
+{
+    public double Progress { get; set; }
+    public Color TrackColor { get; set; } = Color.FromArgb("#E8E3D5");
+    public Color ProgressColor { get; set; } = Color.FromArgb("#D4AF37");
+
+    public void Draw(ICanvas canvas, RectF dirtyRect)
+    {
+        float strokeWidth = 15f;
+        float size = Math.Min(dirtyRect.Width, dirtyRect.Height) - strokeWidth - 10f;
+        if (size <= 0) return;
+
+        float x = (dirtyRect.Width - size) / 2f;
+        float y = (dirtyRect.Height - size) / 2f;
+
+        canvas.StrokeSize = strokeWidth;
+        canvas.StrokeLineCap = LineCap.Round;
+
+        // Background track
+        canvas.StrokeColor = TrackColor;
+        canvas.DrawEllipse(x, y, size, size);
+
+        double clamped = Math.Clamp(Progress, 0.0, 1.0);
+        if (clamped <= 0.001) return;
+
+        canvas.StrokeColor = ProgressColor;
+        if (clamped >= 0.999)
+        {
+            canvas.DrawEllipse(x, y, size, size);
+        }
+        else
+        {
+            float startAngle = 90f;
+            float endAngle = startAngle - (float)(360.0 * clamped);
+            canvas.DrawArc(x, y, size, size, startAngle, endAngle, clockwise: true, closed: false);
+        }
+    }
+}
+
 public partial class KhatmahPage : ContentPage
 {
     private readonly IQuranApiService _quranApiService;
+    private readonly IMushafPageImageService _pageImageService;
     private readonly IAthkarNotificationService _notificationService;
+    private readonly KhatmahProgressDrawable _progressDrawable = new();
+    private int _refreshVersion = 0;
 
-    private const string PlanActiveKey = "Khatmah_PlanActive";
-    private const string PlanNameKey = "Khatmah_PlanName";
-    private const string PlanDurationKey = "Khatmah_PlanDuration";
-    private const string PlanStartDateKey = "Khatmah_PlanStartDate";
-    private const string PlanStartPageKey = "Khatmah_PlanStartPage";
-    private const string PlanEndPageKey = "Khatmah_PlanEndPage";
-    private const string PlanColorKey = "Khatmah_PlanColor";
-    private const string PlanReminderEnabledKey = "Khatmah_PlanReminderEnabled";
-    private const string PlanReminderTimeKey = "Khatmah_PlanReminderTime";
-
-    public KhatmahPage(IQuranApiService quranApiService, IAthkarNotificationService notificationService)
+    public KhatmahPage(
+        IQuranApiService quranApiService,
+        IMushafPageImageService pageImageService,
+        IAthkarNotificationService notificationService)
     {
         InitializeComponent();
         _quranApiService = quranApiService;
+        _pageImageService = pageImageService;
         _notificationService = notificationService;
+
+        ProgressRingView.Drawable = _progressDrawable;
     }
 
     protected override bool OnBackButtonPressed()
@@ -47,94 +85,110 @@ public partial class KhatmahPage : ContentPage
 
     private async void RefreshUI()
     {
-        bool isActive = Preferences.Default.Get(PlanActiveKey, false);
+        int refreshId = ++_refreshVersion;
+        var snapshot = KhatmahProgressHelper.GetSnapshot();
 
-        if (isActive)
-        {
-            NewPlanUI.IsVisible = false;
-            ActivePlanUI.IsVisible = true;
-            
-            string planName = Preferences.Default.Get(PlanNameKey, "ختمتي");
-            int durationDays = Preferences.Default.Get(PlanDurationKey, 30);
-            DateTime startDate = Preferences.Default.Get(PlanStartDateKey, DateTime.Now.Date);
-            int startPage = Preferences.Default.Get(PlanStartPageKey, 1);
-            int endPage = Preferences.Default.Get(PlanEndPageKey, 604);
-            
-            int currentReadPage = Preferences.Default.Get("Mushaf_LastReadPage", 1);
-            
-            int totalPages = endPage - startPage + 1;
-            int pagesRead = currentReadPage - startPage; 
-            if (currentReadPage > endPage) pagesRead = totalPages;
-            if (pagesRead < 0) pagesRead = 0;
-
-            double progress = (double)pagesRead / totalPages;
-            if (progress > 1) progress = 1;
-            if (progress < 0) progress = 0;
-
-            ProgressPercentLabel.Text = $"{(progress * 100):0.1}%";
-            
-            PagesReadLabel.Text = pagesRead.ToString();
-            PagesLeftLabel.Text = Math.Max(0, totalPages - pagesRead).ToString();
-            PagesTotalLabel.Text = $"من {totalPages} صفحة";
-
-            // Calculate elapsed days and today's goal
-            int daysPassed = (DateTime.Now.Date - startDate.Date).Days;
-            if (daysPassed < 0) daysPassed = 0;
-
-            int totalPagesPerDay = (int)Math.Ceiling((double)totalPages / durationDays);
-            int expectedPageToBeAt = Math.Min(endPage, startPage - 1 + (daysPassed + 1) * totalPagesPerDay);
-
-            DaysPassedLabel.Text = $"اليوم {daysPassed + 1}";
-            TotalDaysLabel.Text = $"من {durationDays}";
-
-            CurrentPageLabel.Text = currentReadPage.ToString();
-            GoalPageLabel.Text = expectedPageToBeAt.ToString();
-
-            // Load surah details for current page and goal page
-            var currentTask = LoadPageDetails(currentReadPage);
-            var goalTask = LoadPageDetails(expectedPageToBeAt);
-
-            await Task.WhenAll(currentTask, goalTask);
-
-            var currentAyah = await currentTask;
-            var goalAyah = await goalTask;
-
-            if (currentAyah != null)
-            {
-                CurrentSuraLabel.Text = currentAyah.Surah?.Name ?? "...";
-            }
-
-            if (goalAyah != null)
-            {
-                GoalSuraLabel.Text = goalAyah.Surah?.Name ?? "...";
-            }
-
-            if (currentReadPage >= expectedPageToBeAt)
-            {
-                TodayPortionSummaryLabel.Text = "رائع! لقد أتممت وردك اليومي بنجاح ✅";
-                StatusLabel.Text = $"{planName} - أنت تسير حسب الخطة بشكل ممتاز.";
-                StatusLabel.TextColor = Color.FromArgb("#D4AF37");
-            }
-            else
-            {
-                int remainingToday = expectedPageToBeAt - currentReadPage;
-                TodayPortionSummaryLabel.Text = $"متبقى لك {remainingToday} صفحة لتصل إلى هدف اليوم ({goalAyah?.Surah?.Name}، آية {goalAyah?.NumberInSurah})";
-                StatusLabel.Text = $"{planName} - اليوم {daysPassed + 1} من {durationDays}";
-                StatusLabel.TextColor = Colors.White;
-            }
-        }
-        else
+        if (!snapshot.IsActive)
         {
             NewPlanUI.IsVisible = true;
             ActivePlanUI.IsVisible = false;
+            PlanBookmarkBadge.IsVisible = false;
+            HeaderCardBorder.Stroke = Color.FromArgb("#D4AF37");
             StatusLabel.Text = "لا توجد خطة حالية";
             StatusLabel.TextColor = Colors.White;
+            return;
+        }
+
+        NewPlanUI.IsVisible = false;
+        ActivePlanUI.IsVisible = true;
+
+        Color accentColor = ParseColorSafe(snapshot.ColorHex, Color.FromArgb("#D4AF37"));
+        PlanBookmarkBadge.IsVisible = true;
+        PlanBookmarkBadge.TextColor = accentColor;
+        HeaderCardBorder.Stroke = accentColor;
+        GoalCardBorder.Stroke = accentColor;
+
+        _progressDrawable.Progress = snapshot.Progress;
+        _progressDrawable.ProgressColor = snapshot.IsCompleted ? Color.FromArgb("#5EB670") : accentColor;
+        ProgressRingView.Invalidate();
+
+        ProgressPercentLabel.Text = $"{(snapshot.Progress * 100):0.1}%";
+        PagesReadLabel.Text = snapshot.PagesRead.ToString();
+        PagesLeftLabel.Text = snapshot.PagesLeft.ToString();
+        PagesTotalLabel.Text = $"من {snapshot.TotalPages} صفحة";
+
+        DaysPassedLabel.Text = $"اليوم {snapshot.CurrentDayNumber}";
+        TotalDaysLabel.Text = $"من {snapshot.DurationDays}";
+
+        CurrentPageLabel.Text = snapshot.CurrentReadPage.ToString();
+        GoalPageLabel.Text = snapshot.ExpectedPageToday.ToString();
+
+        // Populate Surah names synchronously from local index (works offline immediately)
+        var currentLocalInfo = _pageImageService.GetPageInfo(snapshot.CurrentReadPage);
+        var goalLocalInfo = _pageImageService.GetPageInfo(snapshot.ExpectedPageToday);
+        CurrentSuraLabel.Text = currentLocalInfo.SurahName;
+        GoalSuraLabel.Text = goalLocalInfo.SurahName;
+
+        // Update action states
+        CompleteKhatmahButton.IsVisible = snapshot.IsAtFinalPage;
+        CompletionActionsLayout.IsVisible = snapshot.IsCompleted;
+        ContinueReadingButton.IsVisible = !snapshot.IsCompleted;
+
+        if (snapshot.IsCompleted)
+        {
+            StatusLabel.Text = $"{snapshot.PlanName} - مبارك إتمام الختمة! 🎉";
+            StatusLabel.TextColor = Color.FromArgb("#D4AF37");
+            TodayPortionSummaryLabel.Text = "تقبل الله منك ختم كتابه الكريم، وجعله نوراً وبركة في حياتك.";
+        }
+        else if (snapshot.IsAtFinalPage)
+        {
+            StatusLabel.Text = $"{snapshot.PlanName} - الصفحة الأخيرة من الختمة";
+            StatusLabel.TextColor = Color.FromArgb("#D4AF37");
+            TodayPortionSummaryLabel.Text = "وصلت إلى الصفحة الأخيرة من خطتك! عند الانتهاء من قراءتها اضغط تأكيد إتمام الختمة.";
+            ContinueReadingButton.Text = "فتح الصفحة الأخيرة في المصحف";
+        }
+        else if (snapshot.IsTodayGoalMet)
+        {
+            StatusLabel.Text = $"{snapshot.PlanName} - أنت تسير حسب الخطة بشكل ممتاز.";
+            StatusLabel.TextColor = Color.FromArgb("#D4AF37");
+            TodayPortionSummaryLabel.Text = "رائع! لقد أتممت وردك اليومي بنجاح ✅";
+            ContinueReadingButton.Text = "مواصلة القراءة (ورد إضافي)";
+        }
+        else
+        {
+            StatusLabel.Text = $"{snapshot.PlanName} - اليوم {snapshot.CurrentDayNumber} من {snapshot.DurationDays}";
+            StatusLabel.TextColor = Colors.White;
+            TodayPortionSummaryLabel.Text = $"متبقي لك {snapshot.RemainingToday} صفحة لتصل إلى هدف اليوم ({goalLocalInfo.SurahName}، صفحة {snapshot.ExpectedPageToday})";
+            ContinueReadingButton.Text = $"اقرأ ورد اليوم (متبقي {snapshot.RemainingToday} صفحة)";
+
+            // Optionally enrich summary with exact Ayah number if online
+            var goalAyah = await LoadPageFirstAyahAsync(snapshot.ExpectedPageToday);
+            if (refreshId == _refreshVersion && goalAyah != null)
+            {
+                string surahName = goalAyah.Surah?.Name ?? goalLocalInfo.SurahName;
+                GoalSuraLabel.Text = surahName;
+                TodayPortionSummaryLabel.Text = $"متبقي لك {snapshot.RemainingToday} صفحة لتصل إلى هدف اليوم ({surahName}، آية {goalAyah.NumberInSurah})";
+            }
         }
     }
 
-    private async Task<AthkarApp.Models.Ayah?> LoadPageDetails(int pageNumber)
+    private static Color ParseColorSafe(string? hex, Color fallback)
     {
-        try 
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(hex))
+                return Color.FromArgb(hex);
+        }
+        catch
+        {
+            // Ignore malformed color
+        }
+        return fallback;
+    }
+
+    private async Task<Ayah?> LoadPageFirstAyahAsync(int pageNumber)
+    {
+        try
         {
             var pageData = await _quranApiService.GetPageAsync(pageNumber);
             if (pageData?.Ayahs != null && pageData.Ayahs.Any())
@@ -142,23 +196,71 @@ public partial class KhatmahPage : ContentPage
                 return pageData.Ayahs.First();
             }
         }
-        catch 
+        catch
         {
-            // Ignore error
+            // Offline or API error; local Surah name is already displayed
         }
         return null;
     }
 
-    private void OnContinueReadingClicked(object sender, EventArgs e)
+    private async void OnContinueReadingClicked(object sender, EventArgs e)
     {
-        // Find tab for Mushaf and navigate to it
-        foreach (var item in Shell.Current.Items[0].Items)
+        int currentReadPage = Math.Clamp(Preferences.Default.Get(KhatmahProgressHelper.LastReadPageKey, 1), 1, 604);
+
+        try
         {
-            if (item.Title == "المصحف")
+            await Shell.Current.GoToAsync($"//MushafPage?Page={currentReadPage}");
+        }
+        catch
+        {
+            var mushafItem = Shell.Current.Items.FirstOrDefault(item => item.Title == "المصحف");
+            if (mushafItem != null)
             {
-                Shell.Current.CurrentItem = item;
-                break;
+                Shell.Current.CurrentItem = mushafItem;
             }
+        }
+    }
+
+    private async void OnCompleteKhatmahClicked(object sender, EventArgs e)
+    {
+        KhatmahProgressHelper.MarkCompleted();
+        await _notificationService.EnsureNotificationsScheduledAsync(true);
+        RefreshUI();
+        await DisplayAlert("مبارك 🌟", "تقبل الله طاعتك وأتمّ عليك نور القرآن الكريم.", "الحمد لله");
+    }
+
+    private async void OnShowKhatmahDuaClicked(object sender, EventArgs e)
+    {
+        const string duaText =
+            "اللهم ارحمني بالقرآن واجعله لي إماماً ونوراً وهدى ورحمة.\n\n" +
+            "اللهم ذكّرني منه ما نسيت، وعلّمني منه ما جهلت، وارزقني تلاوته آناء الليل وأطراف النهار، واجعله لي حجةً يا رب العالمين.\n\n" +
+            "اللهم بارك لنا في القرآن العظيم، وانفعنا بما فيه من الآيات والذكر الحكيم.";
+
+        await DisplayAlert("دعاء ختم القرآن الكريم 🤲", duaText, "آمين");
+    }
+
+    private async void OnStartNewAfterCompleteClicked(object sender, EventArgs e)
+    {
+        var popup = new CreateKhatmahPopup(null, 1);
+        var result = await this.ShowPopupAsync(popup);
+
+        if (result is KhatmahPlanConfig config)
+        {
+            await SavePlanAsync(config, isNewPlan: true);
+        }
+    }
+
+    private async void OnEditPlanClicked(object sender, EventArgs e)
+    {
+        var existing = KhatmahProgressHelper.LoadConfig();
+        int currentPage = Math.Clamp(Preferences.Default.Get(KhatmahProgressHelper.LastReadPageKey, existing.StartPage), 1, 604);
+
+        var popup = new CreateKhatmahPopup(existing, currentPage);
+        var result = await this.ShowPopupAsync(popup);
+
+        if (result is KhatmahPlanConfig updated)
+        {
+            await SavePlanAsync(updated, isNewPlan: false);
         }
     }
 
@@ -167,19 +269,8 @@ public partial class KhatmahPage : ContentPage
         bool confirm = await DisplayAlert("إلغاء الخطة", "هل أنت متأكد من رغبتك بإلغاء خطة الختمة الحالية؟", "نعم", "لا");
         if (confirm)
         {
-            Preferences.Default.Remove(PlanActiveKey);
-            Preferences.Default.Remove(PlanNameKey);
-            Preferences.Default.Remove(PlanDurationKey);
-            Preferences.Default.Remove(PlanStartDateKey);
-            Preferences.Default.Remove(PlanStartPageKey);
-            Preferences.Default.Remove(PlanEndPageKey);
-            Preferences.Default.Remove(PlanColorKey);
-            Preferences.Default.Remove(PlanReminderEnabledKey);
-            Preferences.Default.Remove(PlanReminderTimeKey);
-
-            // Re-schedule alarms to clear the Khatmah reminder
+            KhatmahProgressHelper.ClearPlan();
             await _notificationService.EnsureNotificationsScheduledAsync(true);
-
             RefreshUI();
         }
     }
@@ -191,29 +282,14 @@ public partial class KhatmahPage : ContentPage
 
         if (result is KhatmahPlanConfig config)
         {
-            CreatePlan(config);
+            await SavePlanAsync(config, isNewPlan: true);
         }
     }
 
-    private async void CreatePlan(KhatmahPlanConfig config)
+    private async Task SavePlanAsync(KhatmahPlanConfig config, bool isNewPlan)
     {
-        Preferences.Default.Set(PlanActiveKey, true);
-        Preferences.Default.Set(PlanNameKey, config.Name);
-        Preferences.Default.Set(PlanDurationKey, config.DurationDays);
-        Preferences.Default.Set(PlanStartDateKey, DateTime.Now.Date);
-        Preferences.Default.Set(PlanStartPageKey, config.StartPage);
-        Preferences.Default.Set(PlanEndPageKey, config.EndPage);
-        Preferences.Default.Set(PlanColorKey, config.ColorHex);
-        Preferences.Default.Set(PlanReminderEnabledKey, config.ReminderEnabled);
-        Preferences.Default.Set(PlanReminderTimeKey, config.ReminderTime.Ticks);
-
-        // Reset user's current read page to start page of the plan
-        Preferences.Default.Set("Mushaf_LastReadPage", config.StartPage);
-
-        // Schedule new daily reminder notification
+        KhatmahProgressHelper.SaveConfig(config, isNewPlan);
         await _notificationService.EnsureNotificationsScheduledAsync(true);
-
         RefreshUI();
     }
 }
-

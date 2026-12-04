@@ -14,7 +14,6 @@
 	<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
-	<uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 	<uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
 	<!-- ✅ لتفعيل الإشعارات على الشاشة المقفلة -->
 	<uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
