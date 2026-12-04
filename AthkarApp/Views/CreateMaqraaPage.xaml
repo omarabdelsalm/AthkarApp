@@ -19,8 +19,8 @@
             <Label Text="المدة (بالدقائق):" FontAttributes="Bold" />
             <Entry x:Name="DurationEntry" Keyboard="Numeric" Placeholder="مثال: 60" />
 
-            <Label Text="كلمة المرور (مهمة للشيخ):" FontAttributes="Bold" />
-            <Entry x:Name="PasswordEntry" IsPassword="True" Placeholder="أدخل كلمة سر لهذه الجلسة" />
+            <Label Text="كود الجلسة (الرقم السري للطلاب والشيخ):" FontAttributes="Bold" />
+            <Entry x:Name="PasswordEntry" IsPassword="False" Placeholder="أدخل كود أو كلمة سر لهذه الجلسة" />
 
             <StackLayout Orientation="Horizontal" Spacing="10" VerticalOptions="Center">
                 <Switch x:Name="ScheduleSwitch" />

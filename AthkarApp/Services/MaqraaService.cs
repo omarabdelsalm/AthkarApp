@@ -111,6 +111,20 @@ namespace AthkarApp.Services
 
             if (!session.HasStarted) return null; // Room not started yet
 
+            // التحقق من وجود الطالب مسبقاً (إما بنفس الآي دي أو نفس الاسم) ليرجع بنفس إعداداته (مثل حالة المايك ورفع اليد)
+            var existingStudent = session.Participants?.Values.FirstOrDefault(p => !p.IsSheikh && (p.ParticipantId == deviceId || p.Name == studentName));
+            if (existingStudent != null)
+            {
+                existingStudent.Name = studentName; // تحديث الاسم في حال تم تغييره
+                await _firebaseClient
+                    .Child("MaqraaSessions")
+                    .Child(sessionId)
+                    .Child("Participants")
+                    .Child(existingStudent.ParticipantId)
+                    .PutAsync(existingStudent);
+                return existingStudent;
+            }
+
             int studentsCount = session.Participants?.Values.Count(p => !p.IsSheikh) ?? 0;
             if (studentsCount >= session.MaxStudents) return null; // Room full
 

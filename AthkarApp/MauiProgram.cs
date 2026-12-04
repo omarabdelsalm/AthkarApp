@@ -98,6 +98,17 @@ public static class MauiProgram
         builder.Services.AddTransient<CreateMaqraaPage>();
         builder.Services.AddTransient<MaqraaRoomPage>();
 
+#if WINDOWS
+        Microsoft.Maui.Handlers.ShellHandler.Mapper.AppendToMapping("CustomShellMargin", (handler, view) =>
+        {
+            if (handler.PlatformView is Microsoft.UI.Xaml.Controls.NavigationView navView)
+            {
+                // إبعاد زر الهامبرجر والناف بار عن أزرار الإغلاق العلوية في ويندوز
+                navView.Margin = new Microsoft.UI.Xaml.Thickness(0, 45, 0, 0);
+            }
+        });
+#endif
+
         return builder.Build();
     }
 }

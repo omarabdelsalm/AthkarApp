@@ -140,10 +140,25 @@ namespace AthkarApp.Views
                     return;
                 }
 
-                string name = await DisplayPromptAsync("دخول المقرأة", "أدخل اسمك الكريم للانضمام:", "دخول", "إلغاء");
+                if (!string.IsNullOrEmpty(session.Password))
+                {
+                    string enteredPassword = await DisplayPromptAsync("كود الجلسة", "الرجاء إدخال كود الجلسة الذي أرسله الشيخ:", "موافق", "إلغاء", null, -1, Keyboard.Text, "");
+                    if (enteredPassword == null) return; // User canceled
+                    if (enteredPassword != session.Password)
+                    {
+                        await DisplayAlert("مرفوض", "كود الجلسة غير صحيح.", "حسناً");
+                        return;
+                    }
+                }
+
+                string defaultName = Microsoft.Maui.Storage.Preferences.Get("MaqraaStudentName", "");
+                string name = await DisplayPromptAsync("دخول المقرأة", "أدخل اسمك الكريم للانضمام:", "دخول", "إلغاء", null, -1, Keyboard.Default, defaultName);
                 if (!string.IsNullOrWhiteSpace(name))
                 {
-                    string deviceId = Guid.NewGuid().ToString().Substring(0, 8); // Simplification for device id
+                    Microsoft.Maui.Storage.Preferences.Set("MaqraaStudentName", name);
+                    string deviceId = Microsoft.Maui.Storage.Preferences.Get("MaqraaDeviceId", Guid.NewGuid().ToString().Substring(0, 8));
+                    Microsoft.Maui.Storage.Preferences.Set("MaqraaDeviceId", deviceId);
+                    
                     var participant = await _maqraaService.JoinSessionAsync(session.SessionId, name, deviceId);
                     
                     if (participant != null)

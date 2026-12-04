@@ -49,11 +49,28 @@ namespace AthkarApp
         protected override Window CreateWindow(IActivationState? activationState)
         {
             var isFirstLaunch = Preferences.Default.Get("IsFirstLaunch", true);
+            Window window;
             if (isFirstLaunch)
             {
-                return new Window(new NavigationPage(new Views.OnboardingPage()));
+                window = new Window(new NavigationPage(new Views.OnboardingPage()));
             }
-            return new Window(new AppShell());
+            else
+            {
+                window = new Window(new AppShell());
+            }
+
+#if WINDOWS
+            window.HandlerChanged += (s, e) =>
+            {
+                if (window.Handler?.PlatformView is Microsoft.UI.Xaml.Window winUIWindow)
+                {
+                    // الحل الجذري لمنع تداخل أزرار الإغلاق مع أزرار AppShell
+                    winUIWindow.ExtendsContentIntoTitleBar = false;
+                }
+            };
+#endif
+
+            return window;
         }
     }
 }
